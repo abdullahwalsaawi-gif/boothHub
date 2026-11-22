@@ -105,20 +105,30 @@ export default async function ExhibitionDetails({
             </div>
           </div>
 
-          {/* Interactive Floorplan Section */}
+          {/* Interactive Floorplan / Booths Section */}
           <div className="mb-16">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
               <div>
-                <h2 className="text-2xl font-bold text-primary-dark mb-1">المخطط التفاعلي للبوثات</h2>
-                <p className="text-foreground text-sm">اختر البوث الأخضر المتاح لبدء الحجز المباشر.</p>
+                <h2 className="text-2xl font-bold text-primary-dark mb-1">
+                  {exhibition.has_floorplan === false ? 'بوثات المعرض المتاحة للحجز' : 'المخطط التفاعلي للبوثات'}
+                </h2>
+                <p className="text-foreground text-sm">
+                  {exhibition.has_floorplan === false 
+                    ? 'استعرض قائمة البوثات المنظمة واختر البوث المناسب لإرسال طلب الحجز المباشر.' 
+                    : 'اختر البوث الأخضر المتاح لبدء الحجز المباشر.'}
+                </p>
               </div>
               <Link href="/ai-assistant" className="text-primary text-xs font-semibold hover:underline flex items-center gap-1.5 self-start sm:self-auto">
                 <span>هل تحتاج مساعدة في اختيار البوث؟ استشر المساعد الذكي</span>
               </Link>
             </div>
             
-            {/* Interactive Floorplan component */}
-            <Floorplan exhibitionId={exhibition.id} isOrganizer={isOrganizer} />
+            {/* Interactive Floorplan / Booths List component */}
+            <Floorplan 
+              exhibitionId={exhibition.id} 
+              isOrganizer={isOrganizer} 
+              hasFloorplan={exhibition.has_floorplan !== false} 
+            />
           </div>
 
           {/* Exhibition Details and Guidelines */}

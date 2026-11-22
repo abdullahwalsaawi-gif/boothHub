@@ -887,7 +887,7 @@ export default function OrganizerDashboardClient({
                               className="flex-1 py-2 bg-[#0868E9] text-white text-xs font-bold rounded-xl text-center hover:bg-[#0868E9]/90 transition-colors shadow-xs flex items-center justify-center gap-1.5"
                             >
                               <Layers size={13} />
-                              <span>المخطط</span>
+                              <span>المخطط والبوثات</span>
                             </Link>
                             <button
                               type="button"
@@ -1191,7 +1191,7 @@ export default function OrganizerDashboardClient({
                                 className="py-2.5 bg-[#0868E9] text-white text-xs font-bold rounded-xl text-center hover:bg-[#0868E9]/90 transition-colors shadow-xs flex items-center justify-center gap-1.5"
                               >
                                 <Layers size={14} />
-                                <span>إدارة المخطط</span>
+                                <span>المخطط والبوثات</span>
                               </Link>
                               <button
                                 type="button"
@@ -1388,7 +1388,7 @@ export default function OrganizerDashboardClient({
                                   href={`/dashboard/organizer/exhibitions/${b.exhibition_id}/floorplan`}
                                   className="px-2.5 py-1 bg-blue-50 text-[#0868E9] hover:bg-[#0868E9] hover:text-white rounded-lg text-[11px] font-medium transition-colors"
                                 >
-                                  عرض المخطط
+                                  المخطط والبوثات
                                 </Link>
                                 {b.booking && (
                                   <button

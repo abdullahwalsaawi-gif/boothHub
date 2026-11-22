@@ -1,6 +1,32 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 
+async function getUserOrgIds(supabase: any, user: any): Promise<string[]> {
+  const { data: members } = await supabase
+    .from('organization_members')
+    .select('organization_id')
+    .eq('user_id', user.id)
+
+  const orgIds: string[] = members?.map((m: any) => m.organization_id).filter(Boolean) || []
+
+  if (user.email) {
+    const { data: emailOrgs } = await supabase
+      .from('organizations')
+      .select('id')
+      .eq('contact_email', user.email)
+
+    if (emailOrgs) {
+      emailOrgs.forEach((o: any) => {
+        if (o.id && !orgIds.includes(o.id)) {
+          orgIds.push(o.id)
+        }
+      })
+    }
+  }
+
+  return orgIds
+}
+
 // GET /api/organizer/exhibitions - Fetch ONLY current organizer's exhibitions
 export async function GET(req: NextRequest) {
   try {
@@ -11,13 +37,18 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'غير مصرح: يجب تسجيل الدخول' }, { status: 401 })
     }
 
+    const orgIds = await getUserOrgIds(supabase, user)
+    if (orgIds.length === 0) {
+      return NextResponse.json([])
+    }
+
     const { data: exhibitions, error } = await supabase
       .from('exhibitions')
       .select(`
         *,
         booths (id, operational_status)
       `)
-      .eq('organizer_id', user.id)
+      .in('organization_id', orgIds)
       .order('created_at', { ascending: false })
 
     if (error) {
@@ -53,11 +84,46 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'يرجى تزويد جميع الحقول الإلزامية' }, { status: 400 })
     }
 
-    // Insert exhibition with strict organizer_id assignment
+    // Resolve or create organization for organizer
+    const orgIds = await getUserOrgIds(supabase, user)
+    let organizationId = orgIds[0]
+
+    if (!organizationId) {
+      const orgName = (user.user_metadata?.organization_name as string)?.trim() || 
+                      (user.user_metadata?.full_name as string)?.trim() || 
+                      'جهة تنظيم المعارض'
+      
+      const { data: newOrg } = await supabase
+        .from('organizations')
+        .insert({
+          name: orgName,
+          contact_email: user.email || '',
+          phone: user.user_metadata?.phone || ''
+        })
+        .select('id')
+        .maybeSingle()
+
+      if (newOrg?.id) {
+        organizationId = newOrg.id
+        try {
+          await supabase
+            .from('organization_members')
+            .upsert({
+              organization_id: organizationId,
+              user_id: user.id,
+              role: 'owner'
+            }, { onConflict: 'organization_id,user_id' })
+        } catch (memErr) {
+          console.warn('organization_members upsert notice:', memErr)
+        }
+      }
+    }
+
+    // Insert exhibition with organization_id
     const { data: exhibition, error: insertError } = await supabase
       .from('exhibitions')
       .insert({
-        organizer_id: user.id,
+        organization_id: organizationId,
         title,
         description,
         category,
@@ -108,10 +174,12 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: 'معرف المعرض مطلوب' }, { status: 400 })
     }
 
-    // Ownership check: Verify exhibition belongs to this organizer
+    const orgIds = await getUserOrgIds(supabase, user)
+
+    // Ownership check: Verify exhibition belongs to this organizer's organizations
     const { data: existing, error: checkError } = await supabase
       .from('exhibitions')
-      .select('id, organizer_id')
+      .select('id, organization_id')
       .eq('id', id)
       .single()
 
@@ -119,7 +187,7 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: 'المعرض غير موجود' }, { status: 404 })
     }
 
-    if (existing.organizer_id !== user.id) {
+    if (!existing.organization_id || !orgIds.includes(existing.organization_id)) {
       return NextResponse.json({ error: 'مرفوض: ليس لديك صلاحية تعديل هذا المعرض' }, { status: 403 })
     }
 
@@ -137,7 +205,6 @@ export async function PUT(req: NextRequest) {
         updated_at: new Date().toISOString()
       })
       .eq('id', id)
-      .eq('organizer_id', user.id) // Double-check constraint
       .select()
       .single()
 
@@ -168,10 +235,12 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'معرف المعرض مطلوب' }, { status: 400 })
     }
 
-    // Ownership check: Verify exhibition belongs to this organizer
+    const orgIds = await getUserOrgIds(supabase, user)
+
+    // Ownership check: Verify exhibition belongs to this organizer's organizations
     const { data: existing, error: checkError } = await supabase
       .from('exhibitions')
-      .select('id, organizer_id')
+      .select('id, organization_id')
       .eq('id', id)
       .single()
 
@@ -179,7 +248,7 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'المعرض غير موجود' }, { status: 404 })
     }
 
-    if (existing.organizer_id !== user.id) {
+    if (!existing.organization_id || !orgIds.includes(existing.organization_id)) {
       return NextResponse.json({ error: 'مرفوض: ليس لديك صلاحية حذف هذا المعرض' }, { status: 403 })
     }
 
@@ -187,7 +256,6 @@ export async function DELETE(req: NextRequest) {
       .from('exhibitions')
       .delete()
       .eq('id', id)
-      .eq('organizer_id', user.id) // Double-check constraint
 
     if (deleteError) {
       return NextResponse.json({ error: deleteError.message }, { status: 500 })

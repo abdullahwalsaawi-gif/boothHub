@@ -2,6 +2,7 @@
 
 import { createClient, createAdminClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { setExhibitionPlanMode, resolveExhibitionHasFloorplan } from '@/lib/exhibition-plan-mode'
 
 export type BoothInput = {
   id?: string
@@ -219,8 +220,12 @@ export async function saveExhibitionFloorplan(input: SaveFloorplanInput) {
       }
     }
 
+    // Register plan mode permanently
+    await setExhibitionPlanMode(exhibitionId, 'floorplan')
+
     revalidatePath(`/explore/${exhibitionId}`)
     revalidatePath('/dashboard/organizer')
+    revalidatePath(`/dashboard/organizer/exhibitions/${exhibitionId}/floorplan`)
 
     return {
       success: true,
@@ -241,6 +246,205 @@ export type FloorplanDataResponse = {
   booths: BoothInput[]
   bookedBoothIds: string[]
   bookingStatusMap?: Record<string, 'pending' | 'confirmed'>
+  hasFloorplan?: boolean
+}
+
+export type SimpleBoothInput = {
+  id?: string
+  booth_number: string
+  name?: string
+  size_sqm: number
+  price: number
+  width_m?: number
+  height_m?: number
+  description?: string
+  amenities?: string[]
+  operational_status?: 'operational' | 'maintenance' | 'disabled'
+}
+
+export type SaveBoothsListInput = {
+  exhibitionId: string
+  booths: SimpleBoothInput[]
+}
+
+/**
+ * Save exhibition booths as an organized list (without floor plan)
+ * Validates ownership, ensures unique numbers, and strictly protects booked booths.
+ */
+export async function saveExhibitionBoothsList(input: SaveBoothsListInput) {
+  try {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+
+    if (!user) {
+      return { success: false, error: 'يجب تسجيل الدخول كمنظم أولاً لحفظ البوثات' }
+    }
+
+    const { exhibitionId, booths } = input
+
+    if (!exhibitionId) {
+      return { success: false, error: 'معرّف المعرض غير محدد' }
+    }
+
+    // 1. Verify exhibition ownership / organization access
+    const { data: exhibition, error: exhError } = await supabase
+      .from('exhibitions')
+      .select('id, organization_id, title')
+      .eq('id', exhibitionId)
+      .maybeSingle()
+
+    if (exhError || !exhibition) {
+      return { success: false, error: 'المعرض غير موجود أو ليس لديك صلاحية للوصول إليه' }
+    }
+
+    // 2. Fetch existing booths and active bookings for this exhibition
+    const adminClient = createAdminClient()
+    const queryClient = adminClient || supabase
+
+    const { data: existingBooths } = await queryClient
+      .from('booths')
+      .select('id, booth_number, size_sqm, price')
+      .eq('exhibition_id', exhibitionId)
+
+    const { data: activeBookings } = await queryClient
+      .from('bookings')
+      .select('id, booth_id, status, booking_reference')
+      .eq('exhibition_id', exhibitionId)
+      .in('status', ['pending', 'confirmed'])
+
+    const bookedBoothIds = new Set((activeBookings || []).map(b => b.booth_id))
+    const existingBoothsMap = new Map((existingBooths || []).map(b => [b.id, b]))
+
+    // 3. Strictly prevent deleting or omitting reserved booths
+    const newBoothIds = new Set(booths.map(b => b.id).filter(Boolean))
+    for (const bookedId of bookedBoothIds) {
+      if (!newBoothIds.has(bookedId)) {
+        const bookedRecord = existingBoothsMap.get(bookedId)
+        return {
+          success: false,
+          error: `لا يمكن حذف البوث رقم (${bookedRecord?.booth_number || bookedId}) لوجود حجز مؤكد أو قيد المعالجة عليه.`
+        }
+      }
+    }
+
+    // 4. Validate unique booth numbers and positive area/price
+    const numbersSet = new Set<string>()
+    for (const b of booths) {
+      const num = b.booth_number?.trim()
+      if (!num) {
+        return { success: false, error: 'يجب تحديد رقم لكل بوث داخل المعرض' }
+      }
+      if (numbersSet.has(num)) {
+        return { success: false, error: `رقم البوث (${num}) مكرر، يجب أن يكون لكل بوث رقم فريد.` }
+      }
+      numbersSet.add(num)
+
+      if (Number(b.size_sqm) <= 0) {
+        return { success: false, error: `مساحة البوث (${num}) يجب أن تكون أكبر من الصفر.` }
+      }
+      if (Number(b.price) < 0) {
+        return { success: false, error: `سعر البوث (${num}) لا يمكن أن يكون سالباً.` }
+      }
+    }
+
+    // 5. Update or insert exhibition_plans to indicate list-based mode (no floorplan)
+    const { data: existingPlan } = await supabase
+      .from('exhibition_plans')
+      .select('id')
+      .eq('exhibition_id', exhibitionId)
+      .maybeSingle()
+
+    if (existingPlan?.id) {
+      await supabase
+        .from('exhibition_plans')
+        .update({
+          title: `بدون مخطط - ${exhibition.title || 'المعرض'}`,
+          plan_file_url: 'no_floorplan',
+          width: 0,
+          height: 0,
+        })
+        .eq('id', existingPlan.id)
+    } else {
+      await supabase
+        .from('exhibition_plans')
+        .insert({
+          exhibition_id: exhibitionId,
+          title: `بدون مخطط - ${exhibition.title || 'المعرض'}`,
+          plan_file_url: 'no_floorplan',
+          width: 0,
+          height: 0,
+        })
+    }
+
+    // 6. Delete removed unbooked booths
+    const inputIds = new Set(booths.map(b => b.id).filter(Boolean))
+    const toDeleteIds = (existingBooths || [])
+      .map(b => b.id)
+      .filter(id => !inputIds.has(id) && !bookedBoothIds.has(id))
+
+    if (toDeleteIds.length > 0) {
+      await supabase
+        .from('booths')
+        .delete()
+        .in('id', toDeleteIds)
+    }
+
+    // 7. Upsert booths
+    for (const b of booths) {
+      const amenitiesList: string[] = []
+      if (b.name && b.name.trim()) amenitiesList.push(b.name.trim())
+      if (b.description && b.description.trim()) amenitiesList.push(b.description.trim())
+      if (Array.isArray(b.amenities)) {
+        b.amenities.forEach(a => {
+          if (a && typeof a === 'string' && !amenitiesList.includes(a)) {
+            amenitiesList.push(a)
+          }
+        })
+      }
+
+      const boothRow = {
+        exhibition_id: exhibitionId,
+        plan_id: null,
+        booth_number: b.booth_number.trim(),
+        size_sqm: Number(b.size_sqm) || 9,
+        price: Number(b.price) || 0,
+        currency: 'SAR',
+        position_x: 0,
+        position_y: 0,
+        width: Number(b.width_m) || Math.round(Math.sqrt(Number(b.size_sqm) || 9)),
+        height: Number(b.height_m) || Math.round(Math.sqrt(Number(b.size_sqm) || 9)),
+        rotation: 0,
+        operational_status: b.operational_status || 'operational',
+        amenities: amenitiesList
+      }
+
+      if (b.id && existingBoothsMap.has(b.id)) {
+        await supabase
+          .from('booths')
+          .update(boothRow)
+          .eq('id', b.id)
+      } else {
+        await supabase
+          .from('booths')
+          .insert(boothRow)
+      }
+    }
+
+    // Register plan mode permanently
+    await setExhibitionPlanMode(exhibitionId, 'list')
+
+    revalidatePath(`/explore/${exhibitionId}`)
+    revalidatePath('/dashboard/organizer')
+    revalidatePath(`/dashboard/organizer/exhibitions/${exhibitionId}/floorplan`)
+
+    return {
+      success: true,
+      message: 'تم حفظ وتحديث بوثات المعرض بنجاح!'
+    }
+  } catch (err: any) {
+    console.error('Error saving booths list:', err)
+    return { success: false, error: err.message || 'حدث خطأ غير متوقع أثناء حفظ البوثات' }
+  }
 }
 
 export async function getExhibitionFloorplanData(exhibitionId: string): Promise<FloorplanDataResponse | null> {
@@ -301,10 +505,12 @@ export async function getExhibitionFloorplanData(exhibitionId: string): Promise<
       }
     })
 
+    const hasFloorplan = await resolveExhibitionHasFloorplan(exhibitionId, plan, booths)
+
     const hall: HallDimensions = {
-      width_m: plan?.width ? Number(plan.width) : 40,
-      height_m: plan?.height ? Number(plan.height) : 30,
-      total_area_sqm: (plan?.width ? Number(plan.width) : 40) * (plan?.height ? Number(plan.height) : 30)
+      width_m: plan?.width ? Number(plan.width) : (hasFloorplan ? 40 : 0),
+      height_m: plan?.height ? Number(plan.height) : (hasFloorplan ? 30 : 0),
+      total_area_sqm: (plan?.width ? Number(plan.width) : (hasFloorplan ? 40 : 0)) * (plan?.height ? Number(plan.height) : (hasFloorplan ? 30 : 0))
     }
 
     const mappedBooths: BoothInput[] = (booths || []).map(b => {
@@ -328,10 +534,18 @@ export async function getExhibitionFloorplanData(exhibitionId: string): Promise<
       hall,
       booths: mappedBooths,
       bookedBoothIds: Object.keys(bookingStatusMap),
-      bookingStatusMap
+      bookingStatusMap,
+      hasFloorplan
     }
   } catch (err) {
     console.error('Error getting floor plan data:', err)
     return null
   }
+}
+
+export async function registerExhibitionPlanMode(exhibitionId: string, mode: 'floorplan' | 'list') {
+  await setExhibitionPlanMode(exhibitionId, mode)
+  revalidatePath(`/dashboard/organizer/exhibitions/${exhibitionId}/floorplan`)
+  revalidatePath(`/explore/${exhibitionId}`)
+  return { success: true }
 }

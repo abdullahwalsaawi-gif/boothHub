@@ -3,11 +3,13 @@
 import { createClient, createAdminClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { isExhibitionDeleted } from '@/lib/deleted-exhibitions'
+import { resolveExhibitionHasFloorplan } from '@/lib/exhibition-plan-mode'
 
 export type BoothData = {
   id: string
   number: string
   name?: string
+  description?: string
   size_sqm: number
   price: number
   status: 'available' | 'pending' | 'booked' | 'unavailable'
@@ -19,6 +21,7 @@ export type BoothData = {
   amenities?: string[]
   hallWidth?: number
   hallHeight?: number
+  hasFloorplan?: boolean
 }
 
 export type BookingRecord = {
@@ -76,18 +79,20 @@ export async function getExhibitionBooths(exhibitionId: string): Promise<BoothDa
     // Fetch exhibition plan if available
     const { data: plan } = await queryClient
       .from('exhibition_plans')
-      .select('width, height')
+      .select('width, height, plan_file_url, title')
       .eq('exhibition_id', exhibitionId)
       .maybeSingle()
-
-    const hallWidth = plan?.width ? Number(plan.width) : undefined
-    const hallHeight = plan?.height ? Number(plan.height) : undefined
 
     // Fetch booths
     const { data: booths, error: boothError } = await queryClient
       .from('booths')
       .select('*')
       .eq('exhibition_id', exhibitionId)
+
+    const hasFloorplan = await resolveExhibitionHasFloorplan(exhibitionId, plan, booths)
+
+    const hallWidth = plan?.width ? Number(plan.width) : (hasFloorplan ? 40 : undefined)
+    const hallHeight = plan?.height ? Number(plan.height) : (hasFloorplan ? 30 : undefined)
 
     // Fetch active bookings for this exhibition to dynamically compute availability
     const { data: bookings } = await queryClient
@@ -108,15 +113,15 @@ export async function getExhibitionBooths(exhibitionId: string): Promise<BoothDa
     if (boothError || !booths || booths.length === 0) {
       // Return default visual booths with realistic interactive coordinates
       return [
-        { id: 'b-1', number: 'A1', size_sqm: 9, price: 5000, status: 'available', x: 50, y: 50, width: 60, height: 60, amenities: ['كهرباء', 'طاولة وكراسي', 'إنترنت فائق السرعة'], hallWidth: 420, hallHeight: 420 },
-        { id: 'b-2', number: 'A2', size_sqm: 9, price: 5000, status: 'booked', x: 120, y: 50, width: 60, height: 60, amenities: ['كهرباء', 'طاولة وكراسي'], hallWidth: 420, hallHeight: 420 },
-        { id: 'b-3', number: 'A3', size_sqm: 9, price: 5000, status: 'pending', x: 190, y: 50, width: 60, height: 60, amenities: ['كهرباء', 'طاولة وكراسي'], hallWidth: 420, hallHeight: 420 },
-        { id: 'b-4', number: 'A4', size_sqm: 9, price: 5000, status: 'available', x: 260, y: 50, width: 60, height: 60, amenities: ['كهرباء', 'طاولة وكراسي'], hallWidth: 420, hallHeight: 420 },
-        { id: 'b-5', number: 'B1', size_sqm: 16, price: 8000, status: 'available', x: 50, y: 150, width: 80, height: 80, amenities: ['كهرباء ثلاثية الفاز', 'شاشة عرض 55 بوصة'], hallWidth: 420, hallHeight: 420 },
-        { id: 'b-6', number: 'B2', size_sqm: 16, price: 8000, status: 'unavailable', x: 140, y: 150, width: 80, height: 80, amenities: ['تحت الصيانة'], hallWidth: 420, hallHeight: 420 },
-        { id: 'b-7', number: 'B3', size_sqm: 16, price: 8000, status: 'available', x: 230, y: 150, width: 80, height: 80, amenities: ['كهرباء ثلاثية الفاز', 'شاشة عرض'], hallWidth: 420, hallHeight: 420 },
-        { id: 'b-8', number: 'C1', size_sqm: 25, price: 12000, status: 'available', x: 50, y: 270, width: 120, height: 60, amenities: ['موقع مميز', 'شاشة LED', 'أثاث فاخر'], hallWidth: 420, hallHeight: 420 },
-        { id: 'b-9', number: 'C2', size_sqm: 25, price: 12000, status: 'booked', x: 180, y: 270, width: 120, height: 60, amenities: ['موقع مميز', 'أثاث فاخر'], hallWidth: 420, hallHeight: 420 }
+        { id: 'b-1', number: 'A1', size_sqm: 9, price: 5000, status: 'available', x: 50, y: 50, width: 60, height: 60, amenities: ['كهرباء', 'طاولة وكراسي', 'إنترنت فائق السرعة'], hallWidth: 420, hallHeight: 420, hasFloorplan: true },
+        { id: 'b-2', number: 'A2', size_sqm: 9, price: 5000, status: 'booked', x: 120, y: 50, width: 60, height: 60, amenities: ['كهرباء', 'طاولة وكراسي'], hallWidth: 420, hallHeight: 420, hasFloorplan: true },
+        { id: 'b-3', number: 'A3', size_sqm: 9, price: 5000, status: 'pending', x: 190, y: 50, width: 60, height: 60, amenities: ['كهرباء', 'طاولة وكراسي'], hallWidth: 420, hallHeight: 420, hasFloorplan: true },
+        { id: 'b-4', number: 'A4', size_sqm: 9, price: 5000, status: 'available', x: 260, y: 50, width: 60, height: 60, amenities: ['كهرباء', 'طاولة وكراسي'], hallWidth: 420, hallHeight: 420, hasFloorplan: true },
+        { id: 'b-5', number: 'B1', size_sqm: 16, price: 8000, status: 'available', x: 50, y: 150, width: 80, height: 80, amenities: ['كهرباء ثلاثية الفاز', 'شاشة عرض 55 بوصة'], hallWidth: 420, hallHeight: 420, hasFloorplan: true },
+        { id: 'b-6', number: 'B2', size_sqm: 16, price: 8000, status: 'unavailable', x: 140, y: 150, width: 80, height: 80, amenities: ['تحت الصيانة'], hallWidth: 420, hallHeight: 420, hasFloorplan: true },
+        { id: 'b-7', number: 'B3', size_sqm: 16, price: 8000, status: 'available', x: 230, y: 150, width: 80, height: 80, amenities: ['كهرباء ثلاثية الفاز', 'شاشة عرض'], hallWidth: 420, hallHeight: 420, hasFloorplan: true },
+        { id: 'b-8', number: 'C1', size_sqm: 25, price: 12000, status: 'available', x: 50, y: 270, width: 120, height: 60, amenities: ['موقع مميز', 'شاشة LED', 'أثاث فاخر'], hallWidth: 420, hallHeight: 420, hasFloorplan: true },
+        { id: 'b-9', number: 'C2', size_sqm: 25, price: 12000, status: 'booked', x: 180, y: 270, width: 120, height: 60, amenities: ['موقع مميز', 'أثاث فاخر'], hallWidth: 420, hallHeight: 420, hasFloorplan: true }
       ]
     }
 
@@ -140,10 +145,15 @@ export async function getExhibitionBooths(exhibitionId: string): Promise<BoothDa
         }
       }
 
+      const rawAmenities = Array.isArray(b.amenities) ? b.amenities : []
+      const name = rawAmenities[0] ? String(rawAmenities[0]) : undefined
+      const description = rawAmenities.length > 1 ? String(rawAmenities[1]) : (rawAmenities[0] && rawAmenities[0] !== name ? String(rawAmenities[0]) : undefined)
+
       return {
         id: b.id,
         number: b.booth_number,
-        name: Array.isArray(b.amenities) && b.amenities[0] ? String(b.amenities[0]) : undefined,
+        name,
+        description,
         size_sqm: Number(b.size_sqm),
         price: Number(b.price),
         status,
@@ -152,9 +162,10 @@ export async function getExhibitionBooths(exhibitionId: string): Promise<BoothDa
         width: Number(b.width),
         height: Number(b.height),
         rotation: Number(b.rotation || 0),
-        amenities: Array.isArray(b.amenities) ? b.amenities : [],
+        amenities: rawAmenities,
         hallWidth,
-        hallHeight
+        hallHeight,
+        hasFloorplan
       }
     })
   } catch (err) {

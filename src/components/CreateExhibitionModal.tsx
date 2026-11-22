@@ -1,12 +1,30 @@
 "use client"
+
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, X, Loader2, CheckCircle2, AlertCircle, MapPin, Layers, ArrowLeft, ArrowRight } from 'lucide-react';
+import { 
+  Plus, 
+  X, 
+  Loader2, 
+  CheckCircle2, 
+  AlertCircle, 
+  MapPin, 
+  Layers, 
+  LayoutList, 
+  ArrowLeft, 
+  ArrowRight,
+  Sparkles,
+  Check
+} from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { createExhibition } from '@/app/actions/exhibitions';
+import { registerExhibitionPlanMode } from '@/app/actions/floorplan';
 import { SAUDI_REGIONS } from '@/lib/saudi-regions';
 import FloorplanEditor from '@/components/FloorplanEditor';
+import BoothsListEditor from '@/components/BoothsListEditor';
 import ImageUploadArea from '@/components/ImageUploadArea';
+
+type WizardStep = 'basic' | 'choose_method' | 'interactive_floorplan' | 'list_booths';
 
 export default function CreateExhibitionModal() {
   const router = useRouter();
@@ -20,8 +38,9 @@ export default function CreateExhibitionModal() {
     setMounted(true);
   }, []);
 
-  // Wizard Step: 'basic' (Step 1) or 'floorplan' (Step 2)
-  const [step, setStep] = useState<'basic' | 'floorplan'>('basic');
+  // Wizard Step: 'basic' -> 'choose_method' -> 'interactive_floorplan' OR 'list_booths'
+  const [step, setStep] = useState<WizardStep>('basic');
+  const [selectedMethod, setSelectedMethod] = useState<'floorplan' | 'list'>('floorplan');
   const [createdExhibitionId, setCreatedExhibitionId] = useState<string | null>(null);
   const [createdExhibitionTitle, setCreatedExhibitionTitle] = useState<string>('');
 
@@ -56,8 +75,8 @@ export default function CreateExhibitionModal() {
       } else if (res.exhibitionId) {
         setCreatedExhibitionId(res.exhibitionId);
         setCreatedExhibitionTitle(titleVal);
-        // Advance to Step 2: Interactive Floorplan Design
-        setStep('floorplan');
+        // Advance to Step 2: Choose Floorplan Method
+        setStep('choose_method');
       }
     } catch (err: any) {
       setError(err.message || 'حدث خطأ غير متوقع');
@@ -74,13 +93,15 @@ export default function CreateExhibitionModal() {
     setSuccess(false);
   };
 
-  const handleFloorplanSaved = () => {
+  const handleSaved = () => {
     setSuccess(true);
     setTimeout(() => {
       handleClose();
       window.location.reload();
     }, 1200);
   };
+
+  const isFullScreenStep = step === 'interactive_floorplan' || step === 'list_booths';
 
   return (
     <>
@@ -96,7 +117,7 @@ export default function CreateExhibitionModal() {
       </button>
 
       {mounted && isOpen && createPortal(
-        <div className={`fixed inset-0 z-[100] bg-black/70 backdrop-blur-xs flex items-center justify-center ${step === 'floorplan' ? 'p-2 sm:p-4 overflow-hidden' : 'p-3 sm:p-5 overflow-y-auto'}`}>
+        <div className={`fixed inset-0 z-[100] bg-black/70 backdrop-blur-xs flex items-center justify-center ${isFullScreenStep ? 'p-2 sm:p-4 overflow-hidden' : 'p-3 sm:p-5 overflow-y-auto'}`}>
           {step === 'basic' ? (
             /* STEP 1: Basic Exhibition Information */
             <div className="bg-white rounded-3xl max-w-2xl w-full p-6 md:p-8 shadow-2xl border border-[#E2E8F0] relative animate-in fade-in zoom-in-95 duration-200 max-h-[92vh] overflow-y-auto text-right my-auto" dir="rtl">
@@ -114,7 +135,7 @@ export default function CreateExhibitionModal() {
                 </div>
                 <div>
                   <h2 className="text-xl font-bold text-[#102E70]">الخطوة 1: البيانات الأساسية للمعرض</h2>
-                  <p className="text-xs text-[#65789A]">أدخل تفاصيل المعرض أولاً، ثم سننتقل إلى تصميم وتوزيع مخطط البوثات.</p>
+                  <p className="text-xs text-[#65789A]">أدخل تفاصيل المعرض أولاً، ثم سنختار طريقة تجهيز المخطط والبوثات.</p>
                 </div>
               </div>
 
@@ -254,22 +275,184 @@ export default function CreateExhibitionModal() {
                     </>
                   ) : (
                     <>
-                      <span>التالي: الانتقال لتصميم مخطط المعرض والبوثات</span>
+                      <span>التالي: اختيار طريقة تجهيز مخطط المعرض</span>
                       <ArrowLeft size={16} />
                     </>
                   )}
                 </button>
               </form>
             </div>
-          ) : (
-            /* STEP 2: Interactive Floor Plan Designer (Embedded full modal view) */
+          ) : step === 'choose_method' ? (
+            /* STEP 2: Choose Floorplan Method */
+            <div className="bg-white rounded-3xl max-w-2xl w-full p-6 md:p-8 shadow-2xl border border-[#E2E8F0] relative animate-in fade-in zoom-in-95 duration-200 text-right my-auto" dir="rtl">
+              <button 
+                onClick={handleClose}
+                className="absolute top-6 left-6 text-gray-400 hover:text-gray-600 p-1 rounded-lg"
+              >
+                <X size={20} />
+              </button>
+
+              {/* Progress Steps Header */}
+              <div className="flex items-center gap-3 mb-6">
+                <div className="w-8 h-8 rounded-full bg-[#0868E9] text-white font-bold flex items-center justify-center text-sm shadow-sm">
+                  2
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold text-[#102E70]">كيف ترغب في تجهيز مخطط معرضك؟</h2>
+                  <p className="text-xs text-[#65789A]">اختر الطريقة الأنسب لطبيعة معرضك، ويمكنك دائماً تعديل البوثات لاحقاً.</p>
+                </div>
+              </div>
+
+              {/* Two Prominent Options */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                {/* OPTION 1: Interactive Floorplan */}
+                <div
+                  onClick={() => setSelectedMethod('floorplan')}
+                  className={`p-5 rounded-2xl border-2 cursor-pointer transition-all flex flex-col justify-between ${
+                    selectedMethod === 'floorplan'
+                      ? 'border-[#0868E9] bg-[#EDF5FF]/40 shadow-md ring-2 ring-[#0868E9]/20'
+                      : 'border-[#E2E8F0] bg-white hover:border-gray-300 hover:bg-[#F8FAFC]'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-3">
+                      <div className={`w-11 h-11 rounded-xl flex items-center justify-center ${
+                        selectedMethod === 'floorplan' ? 'bg-[#0868E9] text-white shadow-sm' : 'bg-gray-100 text-gray-600'
+                      }`}>
+                        <Layers size={22} />
+                      </div>
+                      {selectedMethod === 'floorplan' && (
+                        <div className="w-6 h-6 rounded-full bg-[#0868E9] text-white flex items-center justify-center">
+                          <Check size={14} />
+                        </div>
+                      )}
+                    </div>
+
+                    <h3 className="font-bold text-base text-[#102E70] mb-1.5">
+                      إنشاء مخطط تفاعلي
+                    </h3>
+                    <p className="text-xs text-[#65789A] leading-relaxed mb-4">
+                      يختاره المنظم لتصميم مخطط بصري متكامل للقاعة وتوزيع البوثات والمداخل والممرات هندسياً.
+                    </p>
+                  </div>
+
+                  <ul className="space-y-1.5 text-[11px] text-[#102E70]/80 pt-3 border-t border-[#E2E8F0]/70">
+                    <li className="flex items-center gap-1.5">
+                      <CheckCircle2 size={13} className="text-green-500 shrink-0" />
+                      <span>تحديد مساحة القاعة والممرات</span>
+                    </li>
+                    <li className="flex items-center gap-1.5">
+                      <CheckCircle2 size={13} className="text-green-500 shrink-0" />
+                      <span>توزيع البوثات وأبعادها بصرياً</span>
+                    </li>
+                    <li className="flex items-center gap-1.5">
+                      <CheckCircle2 size={13} className="text-green-500 shrink-0" />
+                      <span>عرض خريطة تفاعلية للعارضين</span>
+                    </li>
+                  </ul>
+                </div>
+
+                {/* OPTION 2: List-Based Without Floorplan */}
+                <div
+                  onClick={() => setSelectedMethod('list')}
+                  className={`p-5 rounded-2xl border-2 cursor-pointer transition-all flex flex-col justify-between ${
+                    selectedMethod === 'list'
+                      ? 'border-[#0868E9] bg-[#EDF5FF]/40 shadow-md ring-2 ring-[#0868E9]/20'
+                      : 'border-[#E2E8F0] bg-white hover:border-gray-300 hover:bg-[#F8FAFC]'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-3">
+                      <div className={`w-11 h-11 rounded-xl flex items-center justify-center ${
+                        selectedMethod === 'list' ? 'bg-[#0868E9] text-white shadow-sm' : 'bg-gray-100 text-gray-600'
+                      }`}>
+                        <LayoutList size={22} />
+                      </div>
+                      {selectedMethod === 'list' && (
+                        <div className="w-6 h-6 rounded-full bg-[#0868E9] text-white flex items-center justify-center">
+                          <Check size={14} />
+                        </div>
+                      )}
+                    </div>
+
+                    <h3 className="font-bold text-base text-[#102E70] mb-1.5">
+                      إنشاء معرض بدون مخطط
+                    </h3>
+                    <p className="text-xs text-[#65789A] leading-relaxed mb-4">
+                      يختاره المنظم إذا لم يكن لديه مخطط أو لا يحتاج إلى عرض بصري، لإدارة البوثات عبر جدول منظم.
+                    </p>
+                  </div>
+
+                  <ul className="space-y-1.5 text-[11px] text-[#102E70]/80 pt-3 border-t border-[#E2E8F0]/70">
+                    <li className="flex items-center gap-1.5">
+                      <CheckCircle2 size={13} className="text-green-500 shrink-0" />
+                      <span>إدارة البوثات من خلال قائمة منظمة</span>
+                    </li>
+                    <li className="flex items-center gap-1.5">
+                      <CheckCircle2 size={13} className="text-green-500 shrink-0" />
+                      <span>تحديد المساحات والأسعار والمواصفات</span>
+                    </li>
+                    <li className="flex items-center gap-1.5">
+                      <CheckCircle2 size={13} className="text-green-500 shrink-0" />
+                      <span>عرض بطاقات واضحة للعارضين</span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (createdExhibitionId) {
+                      registerExhibitionPlanMode(createdExhibitionId, selectedMethod === 'floorplan' ? 'floorplan' : 'list');
+                    }
+                    if (selectedMethod === 'floorplan') {
+                      setStep('interactive_floorplan');
+                    } else {
+                      setStep('list_booths');
+                    }
+                  }}
+                  className="flex-1 py-3.5 bg-[#0868E9] hover:bg-[#0868E9]/90 text-white font-bold rounded-xl text-sm transition-all shadow-md shadow-[#0868E9]/20 flex items-center justify-center gap-2"
+                >
+                  <span>
+                    {selectedMethod === 'floorplan' 
+                      ? 'متابعة إلى محرر المخطط التفاعلي' 
+                      : 'متابعة إلى قائمة البوثات'}
+                  </span>
+                  <ArrowLeft size={16} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setStep('basic')}
+                  className="px-5 py-3.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl text-sm transition-all"
+                >
+                  العودة للبيانات
+                </button>
+              </div>
+            </div>
+          ) : step === 'interactive_floorplan' ? (
+            /* STEP 3A: Interactive Floor Plan Designer (Embedded full modal view) */
             <div className="bg-white rounded-3xl w-full max-w-[96vw] xl:max-w-7xl h-[92vh] max-h-[92vh] shadow-2xl border border-[#E2E8F0] relative overflow-hidden flex flex-col text-right animate-in fade-in duration-200" dir="rtl">
               <FloorplanEditor
                 exhibitionId={createdExhibitionId!}
                 exhibitionTitle={createdExhibitionTitle}
                 initialHall={{ width_m: 40, height_m: 30, total_area_sqm: 1200 }}
-                onSaved={handleFloorplanSaved}
+                onSaved={handleSaved}
                 onCancel={handleClose}
+              />
+            </div>
+          ) : (
+            /* STEP 3B: List-Based Booths Editor */
+            <div className="bg-white rounded-3xl w-full max-w-[96vw] xl:max-w-7xl h-[92vh] max-h-[92vh] shadow-2xl border border-[#E2E8F0] relative overflow-hidden flex flex-col text-right animate-in fade-in duration-200" dir="rtl">
+              <BoothsListEditor
+                exhibitionId={createdExhibitionId!}
+                exhibitionTitle={createdExhibitionTitle}
+                onSaved={handleSaved}
+                onCancel={handleClose}
+                onSwitchToFloorplan={() => setStep('interactive_floorplan')}
               />
             </div>
           )}

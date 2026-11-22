@@ -6,11 +6,11 @@ import { isUserExhibitionManager } from '@/app/actions/bookings'
 import { writeFile, mkdir } from 'fs/promises'
 import path from 'path'
 import { getDeletedExhibitionIds, addDeletedExhibitionId, isExhibitionDeleted } from '@/lib/deleted-exhibitions'
+import { resolveExhibitionHasFloorplan } from '@/lib/exhibition-plan-mode'
 
 export type Exhibition = {
   id: string
   organization_id?: string
-  organizer_id?: string
   title: string
   description: string
   category: string
@@ -25,6 +25,7 @@ export type Exhibition = {
   available_booths?: number
   total_booths?: number
   organization_name?: string
+  has_floorplan?: boolean
 }
 
 // Fallback seed data in case database tables are not yet created in Supabase
@@ -205,6 +206,22 @@ export async function getExhibitionById(id: string): Promise<Exhibition | null> 
 
     const isKleija = data.id === 'e0e920b6-b195-4e6d-ad6d-16dbf4d9af43' || data.title?.includes('كليجا')
     
+    // Check if exhibition has a floorplan
+    const adminClient = createAdminClient()
+    const queryClient = adminClient || supabase
+    const { data: planRecord } = await queryClient
+      .from('exhibition_plans')
+      .select('plan_file_url, width, height')
+      .eq('exhibition_id', id)
+      .maybeSingle()
+
+    const { data: boothRecords } = await queryClient
+      .from('booths')
+      .select('position_x, position_y, plan_id')
+      .eq('exhibition_id', id)
+
+    const hasFloorplan = await resolveExhibitionHasFloorplan(id, planRecord, boothRecords)
+
     let coverImage = data.cover_image_url
     if (!coverImage || coverImage === '') {
       if (data.id === 'e06ecf0a-421d-431a-9fb7-72e2405ff77d' || data.id === '33333333-3333-3333-3333-333333333333' || data.title?.includes('عقار') || data.category === 'عقارات') {
@@ -225,7 +242,8 @@ export async function getExhibitionById(id: string): Promise<Exhibition | null> 
       city: isKleija ? 'القصيم' : data.city,
       venue: isKleija ? 'بريدة' : data.venue,
       cover_image_url: coverImage,
-      organization_name: data.organizations?.name
+      organization_name: data.organizations?.name,
+      has_floorplan: hasFloorplan
     }
   } catch (err) {
     console.error('Error getting exhibition by ID:', err)
@@ -338,21 +356,23 @@ export async function createExhibition(formData: FormData) {
     }
 
     // Insert exhibition using the real columns present in Supabase exhibitions table
+    const insertPayload = {
+      organization_id: organizationId,
+      title,
+      description: description || '',
+      category,
+      city,
+      venue,
+      start_date: startDate,
+      end_date: endDate,
+      cover_image_url: coverImageUrl || null,
+      status
+    }
+    console.log('[createExhibition] Supabase INSERT payload fields:', Object.keys(insertPayload))
+
     const { data, error } = await supabase
       .from('exhibitions')
-      .insert({
-        organizer_id: user.id,
-        organization_id: organizationId,
-        title,
-        description: description || '',
-        category,
-        city,
-        venue,
-        start_date: startDate,
-        end_date: endDate,
-        cover_image_url: coverImageUrl || null,
-        status
-      })
+      .insert(insertPayload)
       .select()
       .single()
 

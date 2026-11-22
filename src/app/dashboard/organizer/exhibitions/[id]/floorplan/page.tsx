@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
-import FloorplanEditor from '@/components/FloorplanEditor';
+import OrganizerBoothManager from '@/components/OrganizerBoothManager';
 import { getExhibitionFloorplanData } from '@/app/actions/floorplan';
 import { ArrowRight } from 'lucide-react';
 
@@ -25,15 +25,13 @@ export default async function OrganizerFloorplanPage({
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC]">
-      <FloorplanEditor
-        exhibitionId={data.exhibition.id}
-        exhibitionTitle={data.exhibition.title}
-        initialHall={data.hall}
-        initialBooths={data.booths}
-        bookedBoothIds={data.bookedBoothIds}
-        bookingStatusMap={data.bookingStatusMap}
-      />
-    </div>
+    <OrganizerBoothManager
+      exhibition={data.exhibition}
+      hall={data.hall}
+      booths={data.booths}
+      bookedBoothIds={data.bookedBoothIds}
+      bookingStatusMap={data.bookingStatusMap}
+      initialHasFloorplan={data.hasFloorplan !== false}
+    />
   );
 }
