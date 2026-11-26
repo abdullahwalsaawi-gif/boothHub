@@ -179,6 +179,82 @@ export async function getExhibitions(filters?: {
   }
 }
 
+/**
+ * Dedicated Live Exhibition Loader for Exhibitor AI Assistant
+ * - Fetches exclusively from Supabase live database
+ * - Excludes deleted exhibitions (from deleted_exhibitions.json and in-memory set)
+ * - Excludes non-published, draft, cancelled, or hidden exhibitions
+ * - Never uses hardcoded fallbacks or mock/demo data
+ */
+export async function getLiveActiveExhibitionsForAI(): Promise<Exhibition[]> {
+  try {
+    const supabase = await createClient()
+    const admin = createAdminClient()
+    const client = admin || supabase
+
+    const { data, error } = await client
+      .from('exhibitions')
+      .select(`
+        id,
+        title,
+        description,
+        category,
+        city,
+        venue,
+        start_date,
+        end_date,
+        status,
+        cover_image_url,
+        organizations (name),
+        booths (id, operational_status)
+      `)
+      .eq('status', 'published')
+      .order('start_date', { ascending: true })
+
+    if (error || !data) {
+      console.warn('Notice loading exhibitions for AI assistant:', error?.message)
+      return []
+    }
+
+    const deletedIds = await getDeletedExhibitionIds()
+
+    // Strictly filter out any deleted, cancelled, or hardcoded mock IDs
+    const cleanList = data.filter((item: any) => {
+      if (!item || !item.id) return false
+      if (item.status !== 'published') return false
+      if (deletedIds.has(item.id)) return false
+      if (
+        item.id.startsWith('11111111-') || 
+        item.id.startsWith('22222222-') || 
+        item.id.startsWith('33333333-') || 
+        item.id.startsWith('44444444-')
+      ) {
+        return false
+      }
+      return true
+    })
+
+    return cleanList.map((item: any) => ({
+      id: item.id,
+      title: item.title,
+      description: item.description || '',
+      category: item.category || 'عام',
+      city: item.city || '',
+      venue: item.venue || '',
+      start_date: item.start_date || '',
+      end_date: item.end_date || '',
+      status: item.status,
+      cover_image_url: item.cover_image_url || '',
+      organization_name: item.organizations?.name || '',
+      total_booths: item.booths?.length || 0,
+      available_booths: item.booths?.filter((b: any) => b.operational_status === 'operational').length || 0
+    }))
+  } catch (err) {
+    console.error('Error fetching live exhibitions for AI assistant:', err)
+    return []
+  }
+}
+
 export async function getExhibitionById(id: string): Promise<Exhibition | null> {
   try {
     if (await isExhibitionDeleted(id)) {

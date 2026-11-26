@@ -18,6 +18,7 @@ export type BoothData = {
   width: number
   height: number
   rotation?: number
+  shape?: 'rectangle' | 'circle'
   amenities?: string[]
   hallWidth?: number
   hallHeight?: number

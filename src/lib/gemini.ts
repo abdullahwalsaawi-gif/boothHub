@@ -1,6 +1,7 @@
 import { GoogleGenAI } from '@google/genai'
 import { Exhibition } from '@/app/actions/exhibitions'
 import { BoothData } from '@/app/actions/bookings'
+import { getDeletedExhibitionIds } from '@/lib/deleted-exhibitions'
 
 const apiKey = process.env.GEMINI_API_KEY || ''
 
@@ -17,6 +18,7 @@ if (apiKey) {
  * Resilient Candidate Models List (prioritizing current high-availability Gemini models)
  */
 const CANDIDATE_MODELS = [
+  'gemini-3.8-flash',
   'gemini-3.5-flash-lite',
   'gemini-3.1-flash-lite',
   'gemini-3.5-flash',
@@ -61,88 +63,400 @@ export type AssistantResponse = {
 }
 
 /**
- * Smart AI Assistant for Exhibitors & Visitors (Booth Hub)
- * Answers questions about exhibitions and booths strictly using provided system data.
+ * Semantic Taxonomy for Exhibition Domains & Exhibitor Activities
  */
-export async function askBoothHubAssistant(
-  question: string,
-  exhibitions: Exhibition[],
-  booths: BoothData[] = []
-): Promise<AssistantResponse> {
-  const cleanQ = question.trim().toLowerCase()
+export interface ExhibitionDomain {
+  key: string
+  nameAr: string
+  parentSector: 'food_hospitality' | 'technology' | 'perfumes_beauty' | 'fashion_apparel' | 'real_estate' | 'culture_books'
+  synonyms: string[]
+  directCategories: string[]
+  sectorCategories: string[]
+}
 
-  // Build context of existing exhibitions and booths
-  const exhibitionsSummary = exhibitions.map(e => 
-    `- المعرض: "${e.title}" | المدينة: ${e.city} | التصنيف: ${e.category} | المكان: ${e.venue} | التاريخ: من ${e.start_date} إلى ${e.end_date} | البوثات المتاحة: ${e.available_booths || 0}`
-  ).join('\n')
-
-  const boothsSummary = booths.slice(0, 15).map(b =>
-    `- بوث رقم ${b.number}: المساحة ${b.size_sqm}م²، السعر ${b.price} ريال، الحالة: ${b.status === 'available' ? 'متاح' : 'محجوز'}`
-  ).join('\n')
-
-  const systemInstruction = `
-أنت المساعد الذكي الرسمي لمنصة "بوث هب | Booth Hub" لإدارة وحجز بوثات المعارض في المملكة العربية السعودية.
-مهمتك: مساعدة الزوار والعارضين في العثور على المعارض والبوثات المناسبة.
-
-قواعد صارمة جداً:
-1. اعتمد حصراً على بيانات المعارض والبوثات المتوفرة أدناه.
-2. لا تخترع أي معرض أو مدينة أو أسعار أو أرقام بوثات غير موجودة في البيانات.
-3. إذا سأل المستخدم عن معرض في مدينة أو تخصص غير موجود، أخبره بلطف أن هذا المعرض غير متوفر حالياً واعرض عليه المعارض المتاحة.
-4. أجب بلغة عربية احترافية، لطيفة، وموجزة.
-
-البيانات المتاحة في المنصة حالياً:
-المعارض:
-${exhibitionsSummary || 'لا توجد معارض حالياً'}
-
-البوثات المتاحة/المعروضة:
-${boothsSummary || 'مخططات البوثات متوفرة داخل صفحة تفاصيل كل معرض'}
-`
-
-  // Try calling Gemini with fallback
-  const aiText = await callGemini(`سؤال المستخدم: ${question}`, systemInstruction, 9000)
-  if (aiText) {
-    return { text: aiText }
+export const EXHIBITION_DOMAINS: ExhibitionDomain[] = [
+  {
+    key: 'coffee_beverage',
+    nameAr: 'القهوة والمشروبات والمقاهي',
+    parentSector: 'food_hospitality',
+    synonyms: [
+      'قهوة', 'شوكولاتة', 'بن', 'كافيه', 'محمصة', 'محامص', 'كوفي', 'مقهى', 'مقاهي', 
+      'باريستا', 'شاي', 'عصائر', 'مشروبات', 'مشروب'
+    ],
+    directCategories: ['قهوة', 'مشروبات', 'مشروبات وضيافة', 'قهوة وشوكولاتة', 'كافيه'],
+    sectorCategories: ['أغذية', 'مأكولات', 'حلويات', 'ضيافة', 'تراث وثقافة', 'أغذية ومشروبات']
+  },
+  {
+    key: 'food_beverage',
+    nameAr: 'الأغذية والمأكولات والمنتجات الاستهلاكية',
+    parentSector: 'food_hospitality',
+    synonyms: [
+      'أغذية', 'مأكولات', 'مطاعم', 'حلويات', 'تمور', 'كليجا', 'بهارات', 'عسل', 
+      'مخبوزات', 'طبخ', 'تموين', 'معجنات', 'ضيافة', 'أطعمة', 'منتجات غذائية', 'بسكويت', 'معمول'
+    ],
+    directCategories: ['أغذية', 'مأكولات', 'حلويات', 'تمور', 'أغذية ومشروبات'],
+    sectorCategories: ['ضيافة', 'تراث وثقافة']
+  },
+  {
+    key: 'technology',
+    nameAr: 'التقنية والابتكار والإلكترونيات',
+    parentSector: 'technology',
+    synonyms: [
+      'إلكترونيات', 'أجهزة إلكترونية', 'تقنية', 'تكنولوجيا', 'ذكاء اصطناعي', 'برمجة', 'تطبيقات',
+      'حواسيب', 'كمبيوتر', 'هواتف', 'جوالات', 'أجهزة', 'روبوت', 'اتصالات', 'أمن سيبراني',
+      'سحابية', 'أجهزة ذكية', 'شاشات', 'سوفتوير', 'هاردوير', 'إنترنت', 'حاسب'
+    ],
+    directCategories: ['تقنية', 'تكنولوجيا', 'إلكترونيات'],
+    sectorCategories: ['ابتكار', 'حلول ذكية']
+  },
+  {
+    key: 'perfumes_beauty',
+    nameAr: 'العطور والتجميل والعناية',
+    parentSector: 'perfumes_beauty',
+    synonyms: [
+      'عطور', 'عطر', 'عود', 'بخور', 'تجميل', 'مستحضرات تجميل', 'عناية', 'ميك أب', 'مكياج',
+      'بشرة', 'شعر', 'زيوت عطرية', 'دهن عود', 'صالونات', 'كوزمتك', 'جمال', 'مرطبات'
+    ],
+    directCategories: ['عطور', 'تجميل', 'عناية'],
+    sectorCategories: ['موضة وجمال', 'عطور وتجميل']
+  },
+  {
+    key: 'fashion_apparel',
+    nameAr: 'الأزياء والملابس والموضة',
+    parentSector: 'fashion_apparel',
+    synonyms: [
+      'ملابس', 'أزياء', 'فساتين', 'عبايات', 'جلابيات', 'أقمشة', 'خياطة', 'حقائب', 'شنط',
+      'أحذية', 'إكسسوارات', 'مجوهرات', 'ذهب', 'تصميم أزياء', 'موضة', 'منسوجات', 'ثياب'
+    ],
+    directCategories: ['أزياء', 'ملابس', 'موضة'],
+    sectorCategories: ['منسوجات', 'إكسسوارات']
+  },
+  {
+    key: 'real_estate',
+    nameAr: 'العقارات والإنشاءات والديكور',
+    parentSector: 'real_estate',
+    synonyms: [
+      'عقار', 'عقارات', 'تطوير عقاري', 'إسكان', 'فلل', 'شقق', 'أراضي', 'بناء', 'مقاولات',
+      'معماري', 'هندسة معمارية', 'ديكور', 'تصميم داخلي', 'أثاث', 'مفروشات', 'مواد بناء'
+    ],
+    directCategories: ['عقارات', 'بناء', 'تطوير عقاري'],
+    sectorCategories: ['ديكور', 'تصميم داخلي']
+  },
+  {
+    key: 'culture_books',
+    nameAr: 'الثقافة والكتب والنشر',
+    parentSector: 'culture_books',
+    synonyms: [
+      'كتب', 'كتاب', 'روايات', 'نشر', 'دور نشر', 'مؤلفين', 'أدب', 'ثقافة', 'قراءة',
+      'طباعة', 'تعليم', 'جامعات', 'مكتبات', 'مطبوعات'
+    ],
+    directCategories: ['ثقافة', 'كتب', 'تعليم'],
+    sectorCategories: ['تراث وثقافة']
   }
+]
 
-  // Robust, accurate fallback based strictly on DB records
-  let matchedExhibitions = exhibitions.filter(e => 
-    cleanQ.includes(e.city.toLowerCase()) || 
-    cleanQ.includes(e.category.toLowerCase()) ||
-    e.title.toLowerCase().includes(cleanQ)
-  )
+export function normalizeArabic(text: string): string {
+  if (!text) return ''
+  return text
+    .toLowerCase()
+    .replace(/[\u064B-\u0652]/g, '') // remove tashkeel
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+}
 
-  if (cleanQ.includes('الرياض')) {
-    matchedExhibitions = exhibitions.filter(e => e.city.includes('الرياض'))
-  } else if (cleanQ.includes('جدة')) {
-    matchedExhibitions = exhibitions.filter(e => e.city.includes('جدة'))
-  } else if (cleanQ.includes('القصيم') || cleanQ.includes('بريدة') || cleanQ.includes('عنيزة')) {
-    matchedExhibitions = exhibitions.filter(e => e.city.includes('القصيم') || e.city.includes('بريدة') || (e.venue && e.venue.includes('بريدة')))
-  } else if (cleanQ.includes('الدمام') || cleanQ.includes('الشرقية')) {
-    matchedExhibitions = exhibitions.filter(e => e.city.includes('الدمام'))
-  }
+function getWordRootsOrStems(word: string): string[] {
+  const norm = normalizeArabic(word)
+  const candidates = [norm]
 
-  if (matchedExhibitions.length > 0) {
-    const list = matchedExhibitions.map(e => `• ${e.title} (${e.city}) - يقام في ${e.venue} من ${e.start_date} إلى ${e.end_date}.`).join('\n')
-    return {
-      text: `أهلاً بك! بناءً على المعارض المسجلة في منصة بوث هب، إليك المعارض المتاحة:\n\n${list}\n\nيمكنك الضغط على أي معرض واستعراض المخطط التفاعلي لاختيار بوثك وحجزه مباشرة.`,
-      suggestedExhibitions: matchedExhibitions.map(e => ({ id: e.id, title: e.title, city: e.city }))
+  // Stripping common Arabic clitic prefixes (e.g. "للقهوة" -> "قهوة", "بالعطور" -> "عطور", "للملابس" -> "ملابس")
+  const prefixes = ['لل', 'بال', 'كال', 'فال', 'ال', 'و', 'ف', 'ب', 'ل']
+  for (const p of prefixes) {
+    if (norm.startsWith(p) && norm.length > p.length + 2) {
+      candidates.push(norm.slice(p.length))
     }
   }
 
-  if (cleanQ.includes('حجز') || cleanQ.includes('كيف')) {
-    return {
-      text: `لحجز بوث في منصة بوث هب:\n1. استكشف المعارض المتاحة واختر المعرض المناسب لنشاطك.\n2. افتح صفحة المعرض واضغط على "المخطط التفاعلي".\n3. اختر البوث المتاح (اللون الأخضر) لمعرفة مساحته وسعره.\n4. اضغط "متابعة الحجز" وقم بتأكيد بياناتك.\nيسعدنا مساعدتك في أي استفسار إضافي!`
+  // Stripping suffixes (e.g. "عطورا" -> "عطور")
+  const suffixes = ['ا', 'ات', 'ين', 'ون', 'ها', 'هم', 'كم']
+  for (const s of suffixes) {
+    if (norm.endsWith(s) && norm.length > s.length + 2) {
+      candidates.push(norm.slice(0, -s.length))
     }
   }
+
+  return candidates
+}
+
+function wordMatchesSynonym(token: string, syn: string): boolean {
+  const normSyn = normalizeArabic(syn)
+  const tokenCandidates = getWordRootsOrStems(token)
+  return tokenCandidates.some(c => c === normSyn)
+}
+
+export function textMatchesSynonym(text: string, syn: string): boolean {
+  const normSyn = normalizeArabic(syn)
+
+  // Multi-word phrase matching
+  if (normSyn.includes(' ')) {
+    const normText = normalizeArabic(text)
+    return normText.includes(normSyn)
+  }
+
+  // Single word matching against tokenized words to avoid false substring collisions (e.g. "السعودي" matching "عود")
+  const tokens = text.split(/[\s,،.:؛!؟()[\]{}'"]+/).filter(Boolean)
+  return tokens.some(tok => wordMatchesSynonym(tok, syn))
+}
+
+/**
+ * Detect domain from query or activity string
+ */
+export function detectExhibitionDomain(text: string): { domain: ExhibitionDomain; matchedKeyword: string } | null {
+  for (const domain of EXHIBITION_DOMAINS) {
+    for (const syn of domain.synonyms) {
+      if (textMatchesSynonym(text, syn)) {
+        return { domain, matchedKeyword: syn }
+      }
+    }
+  }
+  return null
+}
+
+/**
+ * Evaluate exhibition suitability against user domain
+ */
+export function findMatchingExhibitions(
+  query: string, 
+  exhibitions: Exhibition[]
+): {
+  hasDomain: boolean
+  domainName?: string
+  keyword?: string
+  matches: Array<{ exhibition: Exhibition; matchLevel: 'direct' | 'related'; explanation: string }>
+} {
+  const detected = detectExhibitionDomain(query)
+  if (!detected) {
+    return { hasDomain: false, matches: [] }
+  }
+
+  const { domain, matchedKeyword } = detected
+  const directMatches: Array<{ exhibition: Exhibition; matchLevel: 'direct'; explanation: string }> = []
+  const relatedMatches: Array<{ exhibition: Exhibition; matchLevel: 'related'; explanation: string }> = []
+
+  for (const exh of exhibitions) {
+    const textToSearch = `${exh.title} ${exh.category} ${exh.description}`
+
+    // 1. Direct match check (direct categories or specific keyword in text)
+    const directCatMatch = domain.directCategories.some(cat => textMatchesSynonym(exh.category || '', cat))
+    const directKeywordMatch = domain.synonyms.some(s => textMatchesSynonym(textToSearch, s))
+
+    if (directCatMatch || directKeywordMatch) {
+      let explanation = ''
+      if (domain.key === 'coffee_beverage') {
+        explanation = `يتطابق معرض "${exh.title}" مباشرة وبشكل متخصص مع نشاط القهوة والمشروبات والمقاهي.`
+      } else if (domain.key === 'food_beverage') {
+        explanation = `يتطابق معرض "${exh.title}" مباشرة مع تخصصك في المنتجات الغذائية والمأكولات والحلويات.`
+      } else if (domain.key === 'technology') {
+        explanation = `يتطابق معرض "${exh.title}" مباشرة مع نشاطك في قطاع التقنية والإلكترونيات والابتكار.`
+      } else {
+        explanation = `يتطابق معرض "${exh.title}" مباشرة مع نشاطك التجاري في مجال ${domain.nameAr}.`
+      }
+      directMatches.push({ exhibition: exh, matchLevel: 'direct', explanation })
+      continue
+    }
+
+    // 2. Sector-level related match check (e.g. coffee matching food/hospitality exhibitions like Kleija)
+    const sectorCatMatch = domain.sectorCategories.some(cat => textMatchesSynonym(exh.category || '', cat))
+    const isFoodSectorOverlap = domain.parentSector === 'food_hospitality' && 
+      (exh.category === 'أغذية' || exh.title.includes('كليجا') || (exh.description && exh.description.includes('كليجا')))
+
+    if (sectorCatMatch || isFoodSectorOverlap) {
+      let explanation = ''
+      if (domain.key === 'coffee_beverage') {
+        explanation = `يُعد معرض "${exh.title}" خياراً ممتازاً ذا صلة بنشاطك ضمن قطاع الأغذية والضيافة؛ فرغم أنه غير مخصص حصراً للقهوة، إلا أن منتجات القهوة والمقاهي تُعد مكملاً رئيسياً ومطلوباً لفعاليات الكليجا والحلويات التراثية وتحظى بإقبال مرتفع من رواد المعرض.`
+      } else {
+        explanation = `يُعد معرض "${exh.title}" خياراً ذا صلة بنشاطك ضمن قطاع ${domain.nameAr}.`
+      }
+      relatedMatches.push({ exhibition: exh, matchLevel: 'related', explanation })
+    }
+  }
+
+  // Prioritize direct matches first, then related sector matches
+  const sortedMatches = [...directMatches, ...relatedMatches]
 
   return {
-    text: `أهلاً بك في بوث هب! يتوفر لدينا حالياً ${exhibitions.length} معارض منشورة في الرياض وجدة والقصيم والدمام ومختلف مدن المملكة تغطي مجالات التقنية، التراث والثقافة، العقار، والأغذية.\n\nهل تود استعراض المعارض في مدينة محددة أو لنشاط تجاري معين؟`,
-    suggestedExhibitions: exhibitions.slice(0, 3).map(e => ({ id: e.id, title: e.title, city: e.city }))
+    hasDomain: true,
+    domainName: domain.nameAr,
+    keyword: matchedKeyword,
+    matches: sortedMatches
   }
 }
 
 /**
- * Recommend Booths using Gemini & Database
+ * Smart AI Assistant for Exhibitors & Visitors (Booth Hub)
+ * Analyzes exhibitor activity, recommends only suitable matching exhibitions, and explains the reason.
+ */
+export async function askBoothHubAssistant(
+  question: string,
+  rawExhibitions: Exhibition[],
+  booths: BoothData[] = []
+): Promise<AssistantResponse> {
+  const cleanQ = question.trim().toLowerCase()
+
+  // 1. Strictly sanitize exhibitions list: only genuine, active, published, non-deleted exhibitions
+  let deletedIds = new Set<string>()
+  try {
+    deletedIds = await getDeletedExhibitionIds()
+  } catch (err) {
+    console.warn('Notice loading deleted exhibition IDs:', err)
+  }
+
+  const exhibitions = (rawExhibitions || []).filter(e => 
+    e && 
+    e.id && 
+    !deletedIds.has(e.id) && 
+    e.status === 'published' &&
+    !e.id.startsWith('11111111-') &&
+    !e.id.startsWith('22222222-') &&
+    !e.id.startsWith('33333333-') &&
+    !e.id.startsWith('44444444-')
+  )
+
+  // 2. Evaluate semantic match locally using clean verified exhibitions only
+  const semanticMatch = findMatchingExhibitions(cleanQ, exhibitions)
+
+  // Context of active exhibitions
+  const exhibitionsSummary = exhibitions.map(e => 
+    `- المعرف: ${e.id} | المعرض: "${e.title}" | المدينة: ${e.city} | التصنيف: ${e.category} | الوصف: ${e.description || 'لا يوجد وصف'} | البوثات المتاحة: ${e.available_booths || 0}`
+  ).join('\n')
+
+  const systemInstruction = `
+أنت "المستشار الذكي للمعارض والبوثات" في منصة "بوث هب | Booth Hub" بالمملكة العربية السعودية.
+مهمتك: تقديم استشارات تجارية متخصصة للعارضين والزوار، وتحليل نشاطهم التجاري وترشيح المعارض الأكثر ملاءمة لهم، مع فهم العلاقات بين الأنشطة والقطاعات التجارية الكبرى.
+
+قواعد فهم الأنشطة والقطاعات التجارية:
+1. فهم الترابط القطاعي:
+   - نشاط (القهوة، المشروبات، المقاهي): ينتمي لقطاع الأغذية والمشروبات والضيافة. عند البحث عن القهوة، رشّح "معرض كليجا" باعتباره خياراً ممتازاً ذا صلة وثيقة بقطاع الأغذية والضيافة وليس معرضاً متخصصاً حصراً بالقهوة؛ ووضّح للعارض أن القهوة والمشروبات مكمل أساسي للحلويات التراثية والمأكولات وتحظى بإقبال مرتفع من الزوار.
+   - نشاط (الحلويات، المأكولات، المنتجات الغذائية، التمور): يتطابق مباشرة مع "معرض كليجا".
+   - الأنشطة المنفصلة تماماً عن قطاع الأغذية (مثل الأجهزة الإلكترونية والتقنية، الملابس والأزياء، العطور، العقارات): لا ترشح لها "معرض كليجا" إطلاقاً! واستبعد أي معرض غير متوافق تماماً.
+2. أولوية الترشيح وتوضيح درجة العلاقة:
+   - أعطِ الأولوية للمعارض المتخصصة المباشرة إن وُجدت، ثم المعارض العامة أو ذات الصلة بالقطاع، مع شرح درجة العلاقة وسبب الترشيح بدقة واحترافية.
+3. التزام حاسم بالمعارض النشطة المتاحة فقط:
+   - اعتمد حصراً على قائمة المعارض النشطة المنشورة في المنصة أدناه. يُمنع منعاً باتاً ترشيح أي معارض محذوفة سابقة (مثل معرض التقنية السعودي 2026 أو معرض القهوة والشوكولاتة الدولي).
+4. عدم توفر خيار مطابق أو ذي صلة:
+   - إذا كان نشاط العارض لا يتوفر له أي معرض مباشر أو ذو صلة (مثل طلب أجهزة إلكترونية أو ملابس)، أخبره بوضوح ولطف أنه لا يتوفر حالياً معرض نشط يغطي هذا النشاط، مع كتابة MATCHED_EXHIBITION_IDS: []
+5. إذا كان السؤال عاماً أو غامضاً، اسأل العارض سؤالاً ذكياً لتحديد نشاطه ومنتجاته والمدينة المستهدفة.
+
+في نهاية ردك، اكتب دائماً سطراً مستقلاً بهذا التنسيق الدقيق:
+MATCHED_EXHIBITION_IDS: ["معرف_المعرض_1"]
+أو:
+MATCHED_EXHIBITION_IDS: []
+
+البيانات الفعلية للمعارض النشطة حالياً في المنصة:
+${exhibitionsSummary || 'لا توجد معارض نشطة حالياً في قاعدة البيانات.'}
+`
+
+  // Try calling Gemini with timeout
+  const aiText = await callGemini(`طلب أو استفسار العارض: ${question}`, systemInstruction, 10000)
+
+  if (aiText) {
+    let cleanText = aiText
+    let matchedIds: string[] = []
+
+    const idMatch = aiText.match(/MATCHED_EXHIBITION_IDS:\s*(\[[^\]]*\])/)
+    if (idMatch) {
+      try {
+        matchedIds = JSON.parse(idMatch[1])
+      } catch (err) {
+        console.warn('Failed parsing matched ids from Gemini response:', err)
+      }
+      cleanText = aiText.replace(/MATCHED_EXHIBITION_IDS:\s*\[[^\]]*\]/, '').trim()
+
+      // Filter suggested exhibitions strictly matching active database records & verify not deleted
+      const suggested = exhibitions.filter(e => matchedIds.includes(e.id) && !deletedIds.has(e.id))
+      return {
+        text: cleanText,
+        suggestedExhibitions: suggested.map(e => ({ id: e.id, title: e.title, city: e.city }))
+      }
+    }
+
+    // Fallback: If Gemini did not output MATCHED_EXHIBITION_IDS tag, use semanticMatch with verified clean list
+    const suggested = semanticMatch.matches
+      .map(m => m.exhibition)
+      .filter(e => exhibitions.some(active => active.id === e.id) && !deletedIds.has(e.id))
+
+    return {
+      text: cleanText,
+      suggestedExhibitions: suggested.map(e => ({ id: e.id, title: e.title, city: e.city }))
+    }
+  }
+
+  // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // Rule-based Intelligent Semantic Consultant Fallback
+  // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  // Case 1: Specific commercial activity detected
+  if (semanticMatch.hasDomain) {
+    if (semanticMatch.matches.length > 0) {
+      const exhList = semanticMatch.matches.map(m => 
+        `• **${m.exhibition.title}** (${m.exhibition.city} - ${m.exhibition.venue})\n  ← ${m.explanation}`
+      ).join('\n\n')
+
+      return {
+        text: `أهلاً بك! بناءً على تحليل نشاطك التجاري في مجال (${semanticMatch.domainName})، إليك المعارض الأكثر توافقاً مع تخصصك:\n\n${exhList}\n\nيمكنك الضغط على المعرض لاستعراض المخطط التفاعلي وحجز البوث الأنسب لمنتجاتك مباشرة.`,
+        suggestedExhibitions: semanticMatch.matches.map(m => ({ 
+          id: m.exhibition.id, 
+          title: m.exhibition.title, 
+          city: m.exhibition.city 
+        }))
+      }
+    } else {
+      // Activity detected but no matching exhibition exists currently
+      return {
+        text: `أهلاً بك! بناءً على فحص المعارض المنشورة حالياً في منصة بوث هب، لا يتوفر حالياً معرض متخصص في (${semanticMatch.domainName}).\n\nنحرص دائماً على إضافة معارض وفعاليات جديدة بانتظام عبر مختلف مناطق المملكة. يمكنك متابعة المنصة أو إشعارنا برغبتك لنوافيك فور إطلاق معرض يتناسب مع نشاطك التجاري.`,
+        suggestedExhibitions: []
+      }
+    }
+  }
+
+  // Case 2: City inquiry
+  const saudiCities = ['الرياض', 'جدة', 'الدمام', 'القصيم', 'بريدة', 'مكة', 'المدينة', 'الخبر']
+  const matchedCity = saudiCities.find(c => cleanQ.includes(c))
+  if (matchedCity) {
+    const cityExhibitions = exhibitions.filter(e => 
+      e.city.includes(matchedCity) || 
+      (matchedCity === 'القصيم' && (e.city.includes('بريدة') || (e.venue && e.venue.includes('بريدة'))))
+    )
+    if (cityExhibitions.length > 0) {
+      const list = cityExhibitions.map(e => `• **${e.title}** - تصنيف: ${e.category} (${e.venue}).`).join('\n')
+      return {
+        text: `يتوفر لدينا حالياً في ${matchedCity} المعارض التالية:\n\n${list}\n\nما هو نشاطك التجاري لترشيح المعرض والبوث الأنسب لك؟`,
+        suggestedExhibitions: cityExhibitions.map(e => ({ id: e.id, title: e.title, city: e.city }))
+      }
+    } else {
+      return {
+        text: `لا تتوفر حالياً معارض منشورة في مدينة ${matchedCity}. يمكنك استكشاف المعارض في المدن الأخرى أو متابعة جديد المنصة.`,
+        suggestedExhibitions: []
+      }
+    }
+  }
+
+  // Case 3: How to book
+  if (cleanQ.includes('حجز') || cleanQ.includes('كيف')) {
+    return {
+      text: `لحجز بوث في منصة بوث هب:\n1. استكشف المعارض واختر المعرض المناسب لنشاطك التجاري.\n2. افتح صفحة المعرض واضغط على "المخطط التفاعلي".\n3. اختر البوث المتاح (اللون الأخضر) لمعرفة مساحته وسعره وتجهيزاته.\n4. اضغط "متابعة الحجز" وقم بتأكيد بيانات العارض لإرسال الطلب للمنظم.\nيسعدنا مساعدتك في أي خطوة إضافية!`
+    }
+  }
+
+  // Case 4: Ambiguous inquiry -> Ask smart follow-up question
+  return {
+    text: `أهلاً بك في بوث هب! بصفتي مستشارك الذكي للمعارض، يسعدني مساعدتك في العثور على أفضل منصة لترويج منتجاتك.\n\nلمساعدتك بدقة، ما هو **نوع النشاط التجاري أو المنتجات** التي تود عرضها (مثلاً: أغذية ومشروبات، أجهزة إلكترونية، عطور، ملابس، عقارات)؟ وهل تفضل مدينة معينة؟`,
+    suggestedExhibitions: []
+  }
+}
+
+/**
+ * Recommend Booths using Gemini & Semantic Database Matching
  */
 export async function recommendBoothsAI(
   criteria: {
@@ -151,10 +465,40 @@ export async function recommendBoothsAI(
     budget?: number
     space?: number
   },
-  exhibitions: Exhibition[],
+  rawExhibitions: Exhibition[],
   booths: BoothData[]
 ) {
-  const cityExhibitions = exhibitions.filter(e => !criteria.city || e.city.includes(criteria.city) || criteria.city === 'الكل')
+  let deletedIds = new Set<string>()
+  try {
+    deletedIds = await getDeletedExhibitionIds()
+  } catch (err) {
+    console.warn('Notice loading deleted exhibition IDs:', err)
+  }
+
+  const exhibitions = (rawExhibitions || []).filter(e => 
+    e && 
+    e.id && 
+    !deletedIds.has(e.id) && 
+    e.status === 'published' &&
+    !e.id.startsWith('11111111-') &&
+    !e.id.startsWith('22222222-') &&
+    !e.id.startsWith('33333333-') &&
+    !e.id.startsWith('44444444-')
+  )
+
+  // 1. Semantic matching on activity
+  const semantic = findMatchingExhibitions(criteria.activityType, exhibitions)
+  let candidateExhibitions = semantic.hasDomain && semantic.matches.length > 0
+    ? semantic.matches.map(m => m.exhibition)
+    : (semantic.hasDomain ? [] : exhibitions)
+
+  // 2. City filter
+  if (criteria.city && criteria.city !== 'الكل' && criteria.city !== 'المدينة') {
+    candidateExhibitions = candidateExhibitions.filter(e => 
+      e.city.includes(criteria.city) || 
+      (criteria.city === 'القصيم' && (e.city.includes('بريدة') || (e.venue && e.venue.includes('بريدة'))))
+    )
+  }
   
   const availableBooths = booths.filter(b => 
     b.status === 'available' && 
@@ -162,21 +506,32 @@ export async function recommendBoothsAI(
     (!criteria.space || b.size_sqm >= criteria.space)
   )
 
+  if (semantic.hasDomain && candidateExhibitions.length === 0) {
+    return {
+      advice: `بناءً على نشاطك في مجال (${semantic.domainName})، لا يتوفر حالياً معرض مطابق لهذا النشاط في قاعدة البيانات. يمكنك التسجيل في النشرة البريدية لإشعارك فور إطلاق معرض مناسب.`,
+      exhibitions: [],
+      booths: []
+    }
+  }
+
   const prompt = `
 بصفتك خبير تخطيط معارض في منصة بوث هب السعودية:
 لدينا عارض نشاطه: "${criteria.activityType}"
 المدينة المستهدفة: "${criteria.city}"
 الميزانية المتاحة: ${criteria.budget || 'غير محددة'} ريال
 المساحة المطلوبة: ${criteria.space || 'غير محددة'} م²
+المعارض المطابقة في المنصة: ${candidateExhibitions.map(e => e.title).join('، ') || 'لا توجد معارض متوافقة'}
 
-قدم نصيحة تسويقية مختصرة ومباشرة (فقرة واحدة أو نقطتين) تشرح أفضل موقع للبوث ومزايا المساحة لنشاطه لجذب الزوار.
+قدم نصيحة تسويقية احترافية ومباشرة (فقرة واحدة أو نقطتين) تشرح سبب ملاءمة المعرض وموقع البوث الأنسب لنشاطه لجذب الزوار.
 `
-  const aiAdvice = await callGemini(prompt) || `لنشاط "${criteria.activityType}"، يُفضل اختيار بوث متوسط المساحة بالقرب من الممرات الرئيسية لضمان تدفق أعلى للزوار وإتاحة مساحة كافية لعرض المنتجات والتفاعل المباشر.`
+  const aiAdvice = await callGemini(prompt) || (candidateExhibitions.length > 0
+    ? `لنشاط "${criteria.activityType}"، يُعد معرض "${candidateExhibitions[0].title}" خياراً ممتازاً، ويُفضل اختيار بوث متوسط المساحة بالقرب من الممرات الرئيسية لضمان تدفق أعلى للزوار.`
+    : `لنشاط "${criteria.activityType}"، ننصح باختيار بوث يتيح تجربة منتج حية للمستهلك بالقرب من المداخل الرئيسية.`)
 
   return {
     advice: aiAdvice,
-    exhibitions: cityExhibitions,
-    booths: availableBooths.slice(0, 4)
+    exhibitions: candidateExhibitions,
+    booths: candidateExhibitions.length > 0 ? availableBooths.slice(0, 4) : []
   }
 }
 

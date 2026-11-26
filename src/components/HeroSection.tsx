@@ -47,16 +47,17 @@ export default function HeroSection() {
               <span>المنصة الذكية لإدارة وحجز بوثات المعارض في المملكة</span>
             </motion.div>
 
-            {/* Main Heading: Alexandria Bold */}
+            {/* Main Heading: Alexandria with proper line separation so dots never overlap */}
             <motion.h1 
               initial={{ opacity: 0, y: 15 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.15, duration: 0.6 }}
-              className="text-3xl sm:text-4xl md:text-5xl lg:text-[3.25rem] font-bold leading-[1.25] mb-5 tracking-tight"
+              className="text-3xl sm:text-4xl md:text-5xl lg:text-[3.25rem] font-bold leading-normal mb-5 space-y-2 sm:space-y-3"
+              style={{ letterSpacing: 'normal', fontSynthesis: 'none' }}
             >
-              <span className="text-[#082B78] block">مساحتك في</span>
-              <span className="text-[#082B78] block">المعرض القادم</span>
-              <span className="text-[#086BEE] block">تبدأ من هنا</span>
+              <span className="text-[#082B78] block pb-1 sm:pb-2" style={{ letterSpacing: 'normal' }}>مساحتك في</span>
+              <span className="text-[#082B78] block pb-1 sm:pb-2" style={{ letterSpacing: 'normal' }}>المعرض القادم</span>
+              <span className="text-[#086BEE] block" style={{ letterSpacing: 'normal' }}>تبدأ من هنا</span>
             </motion.h1>
 
             {/* Description Paragraph */}

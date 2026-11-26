@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Alexandria } from "next/font/google";
 import "./globals.css";
 
-const alexandria = Alexandria({ subsets: ["arabic", "latin"] });
+const alexandria = Alexandria({ subsets: ["arabic", "latin"], display: "swap" });
 
 export const metadata: Metadata = {
   title: "بوث هب | Booth Hub",

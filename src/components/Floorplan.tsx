@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { 
   ZoomIn, 
   ZoomOut, 
@@ -15,7 +15,8 @@ import {
   Search, 
   Maximize2, 
   LayoutList,
-  Layers
+  Layers,
+  Move
 } from 'lucide-react';
 import Link from 'next/link';
 import { getExhibitionBooths, createBooking, checkIsExhibitionManagerAction, BoothData } from '@/app/actions/bookings';
@@ -33,8 +34,19 @@ export default function Floorplan({
   const [booths, setBooths] = useState<BoothData[]>([]);
   const [loading, setLoading] = useState(true);
   const [scale, setScale] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
   const [selectedBooth, setSelectedBooth] = useState<BoothData | null>(null);
   const [isOrganizer, setIsOrganizer] = useState(initialIsOrganizer);
+
+  // Canvas DOM container & gesture tracking refs
+  const containerRef = useRef<HTMLDivElement>(null);
+  const isDraggingRef = useRef(false);
+  const dragStartRef = useRef({ x: 0, y: 0 });
+  const panStartRef = useRef({ x: 0, y: 0 });
+  const totalMovedRef = useRef(0);
+  const pinchStartDistRef = useRef<number | null>(null);
+  const pinchStartScaleRef = useRef(1);
+  const defaultFitScaleRef = useRef(1);
 
   // List View Filter & Search States
   const [searchTerm, setSearchTerm] = useState('');
@@ -50,6 +62,23 @@ export default function Floorplan({
   const [contactPhone, setContactPhone] = useState('');
   const [orgName, setOrgName] = useState('');
   const [currentUser, setCurrentUser] = useState<any>(null);
+
+  // Auto-fit floor plan within container
+  const fitFloorplanToView = useCallback((sWidth: number, sHeight: number) => {
+    if (!containerRef.current) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+
+    const isMobile = window.innerWidth < 768;
+    const pad = isMobile ? 36 : 56;
+    const availW = Math.max(rect.width - pad, 100);
+    const availH = Math.max(rect.height - pad, 100);
+    const scaleFactor = Math.min(availW / sWidth, availH / sHeight, isMobile ? 0.95 : 1.15);
+    const finalScale = Math.max(0.32, Number(scaleFactor.toFixed(2)));
+    defaultFitScaleRef.current = finalScale;
+    setScale(finalScale);
+    setPan({ x: 0, y: 0 });
+  }, []);
 
   useEffect(() => {
     async function loadData() {
@@ -79,9 +108,119 @@ export default function Floorplan({
     loadData();
   }, [exhibitionId]);
 
-  const handleZoomIn = () => setScale(prev => Math.min(prev + 0.2, 2.5));
-  const handleZoomOut = () => setScale(prev => Math.max(prev - 0.2, 0.6));
-  const handleReset = () => setScale(1);
+  // Determine hall SVG dimensions
+  const { svgWidth, svgHeight, ppm, isMeterScale } = useMemo(() => {
+    const firstBooth = booths[0];
+    const hallMetersW = firstBooth?.hallWidth ? Number(firstBooth.hallWidth) : 40;
+    const hallMetersH = firstBooth?.hallHeight ? Number(firstBooth.hallHeight) : 30;
+
+    const maxX = Math.max(...booths.map(b => b.x + b.width), 0);
+    const isMeter = maxX <= hallMetersW + 5;
+    const pixelsPerM = isMeter ? 16 : 1;
+
+    const sW = isMeter ? Math.max(hallMetersW * pixelsPerM, 420) : 420;
+    const sH = isMeter ? Math.max(hallMetersH * pixelsPerM, 350) : 420;
+
+    return { svgWidth: sW, svgHeight: sH, ppm: pixelsPerM, isMeterScale: isMeter };
+  }, [booths]);
+
+  // Auto-fit on booths load or window resize
+  useEffect(() => {
+    if (booths.length > 0 && containerRef.current) {
+      const timer = setTimeout(() => {
+        fitFloorplanToView(svgWidth, svgHeight);
+      }, 60);
+      return () => clearTimeout(timer);
+    }
+  }, [booths.length, svgWidth, svgHeight, fitFloorplanToView]);
+
+  useEffect(() => {
+    const handleResize = () => {
+      if (booths.length > 0) {
+        fitFloorplanToView(svgWidth, svgHeight);
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [booths.length, svgWidth, svgHeight, fitFloorplanToView]);
+
+  const handleZoomIn = () => setScale(prev => Math.min(Number((prev * 1.25).toFixed(2)), 3.0));
+  const handleZoomOut = () => setScale(prev => Math.max(Number((prev / 1.25).toFixed(2)), 0.35));
+  const handleReset = () => {
+    if (booths.length > 0) {
+      fitFloorplanToView(svgWidth, svgHeight);
+    } else {
+      setScale(1);
+      setPan({ x: 0, y: 0 });
+    }
+  };
+
+  // Mouse pan event handlers
+  const handleMouseDown = (e: React.MouseEvent) => {
+    isDraggingRef.current = true;
+    dragStartRef.current = { x: e.clientX, y: e.clientY };
+    panStartRef.current = { ...pan };
+    totalMovedRef.current = 0;
+  };
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (!isDraggingRef.current) return;
+    const dx = e.clientX - dragStartRef.current.x;
+    const dy = e.clientY - dragStartRef.current.y;
+    totalMovedRef.current += Math.hypot(dx, dy);
+    setPan({
+      x: panStartRef.current.x + dx,
+      y: panStartRef.current.y + dy
+    });
+  };
+
+  const handleMouseUp = () => {
+    isDraggingRef.current = false;
+  };
+
+  // Touch handlers for 1-finger Pan & 2-finger Pinch Zoom
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length === 2) {
+      isDraggingRef.current = false;
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      pinchStartDistRef.current = dist;
+      pinchStartScaleRef.current = scale;
+      totalMovedRef.current = 50; // Prevent tap during pinch
+    } else if (e.touches.length === 1) {
+      isDraggingRef.current = true;
+      dragStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      panStartRef.current = { ...pan };
+      totalMovedRef.current = 0;
+      pinchStartDistRef.current = null;
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (e.touches.length === 2 && pinchStartDistRef.current) {
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      const ratio = dist / pinchStartDistRef.current;
+      const newScale = Math.min(Math.max(pinchStartScaleRef.current * ratio, 0.35), 3.0);
+      setScale(Number(newScale.toFixed(2)));
+      totalMovedRef.current = 50;
+    } else if (e.touches.length === 1 && isDraggingRef.current) {
+      const dx = e.touches[0].clientX - dragStartRef.current.x;
+      const dy = e.touches[0].clientY - dragStartRef.current.y;
+      totalMovedRef.current += Math.hypot(dx, dy);
+      setPan({
+        x: panStartRef.current.x + dx,
+        y: panStartRef.current.y + dy
+      });
+    }
+  };
+
+  const handleTouchEnd = () => {
+    isDraggingRef.current = false;
+    pinchStartDistRef.current = null;
+  };
 
   const getStatusColor = (status: string, isSelected: boolean) => {
     if (isSelected) return 'fill-[#0868E9] stroke-[#102E70] stroke-[3] filter drop-shadow(0 4px 6px rgba(8,104,233,0.3))';
@@ -232,155 +371,194 @@ export default function Floorplan({
         /* ══════════════════════════════════════════════════════════════════════ */
         <div className="flex flex-col lg:flex-row gap-6 relative">
           {/* Floorplan Viewer */}
-          <div className="flex-1 bg-white border border-border rounded-2xl overflow-hidden relative shadow-sm flex flex-col h-[520px]">
+          <div className="flex-1 bg-white border border-border rounded-2xl overflow-hidden relative shadow-sm flex flex-col h-[420px] sm:h-[480px] lg:h-[540px]">
             {/* Toolbar */}
             <div className="bg-secondary-bg p-3 border-b border-border flex items-center justify-between z-10">
               <div className="flex items-center gap-2">
-                <span className="font-bold text-sm text-primary-dark">المخطط الهندسي التفاعلي</span>
-                <span className="text-xs bg-light-blue-bg text-primary px-2.5 py-0.5 rounded-full font-medium">
-                  {counts.available} بوث متاح
+                <span className="font-bold text-xs sm:text-sm text-primary-dark">المخطط الهندسي التفاعلي</span>
+                <span className="text-[11px] sm:text-xs bg-light-blue-bg text-primary px-2.5 py-0.5 rounded-full font-medium">
+                  {counts.available} متاح
                 </span>
               </div>
-              <div className="flex gap-2">
-                <button onClick={handleZoomIn} className="p-1.5 bg-white border border-border rounded-lg hover:bg-gray-50 text-foreground" title="تكبير">
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <button 
+                  onClick={handleZoomIn} 
+                  className="p-2 sm:p-1.5 bg-white border border-border rounded-xl sm:rounded-lg hover:bg-gray-50 active:bg-gray-100 text-foreground transition-all shadow-xs" 
+                  title="تكبير"
+                  aria-label="تكبير"
+                >
                   <ZoomIn size={18} />
                 </button>
-                <button onClick={handleZoomOut} className="p-1.5 bg-white border border-border rounded-lg hover:bg-gray-50 text-foreground" title="تصغير">
+                <button 
+                  onClick={handleZoomOut} 
+                  className="p-2 sm:p-1.5 bg-white border border-border rounded-xl sm:rounded-lg hover:bg-gray-50 active:bg-gray-100 text-foreground transition-all shadow-xs" 
+                  title="تصغير"
+                  aria-label="تصغير"
+                >
                   <ZoomOut size={18} />
                 </button>
-                <button onClick={handleReset} className="p-1.5 bg-white border border-border rounded-lg hover:bg-gray-50 text-foreground" title="إعادة ضبط">
+                <button 
+                  onClick={handleReset} 
+                  className="p-2 sm:p-1.5 bg-white border border-border rounded-xl sm:rounded-lg hover:bg-gray-50 active:bg-gray-100 text-foreground transition-all shadow-xs flex items-center gap-1" 
+                  title="ملاءمة الشاشة / إعادة ضبط"
+                  aria-label="ملاءمة الشاشة"
+                >
                   <RotateCcw size={18} />
+                  <span className="text-[11px] hidden sm:inline font-medium">ملاءمة</span>
                 </button>
               </div>
             </div>
 
-            {/* Map Canvas */}
-            <div className="flex-1 overflow-auto relative bg-[#F8FAFC] flex items-center justify-center p-8 select-none">
+            {/* Map Canvas with Touch Pan, Pinch-Zoom, & Drag-to-pan */}
+            <div 
+              ref={containerRef}
+              className="flex-1 overflow-hidden relative bg-[#F8FAFC] flex items-center justify-center p-3 sm:p-6 lg:p-8 select-none touch-none cursor-grab active:cursor-grabbing"
+              onMouseDown={handleMouseDown}
+              onMouseMove={handleMouseMove}
+              onMouseUp={handleMouseUp}
+              onMouseLeave={handleMouseUp}
+              onTouchStart={handleTouchStart}
+              onTouchMove={handleTouchMove}
+              onTouchEnd={handleTouchEnd}
+            >
+              {/* Mobile Interaction Hint Badge */}
+              <div className="sm:hidden absolute top-3 right-3 bg-white/90 backdrop-blur-xs text-[10px] text-gray-500 font-medium px-2.5 py-1 rounded-full border border-gray-200/80 shadow-xs pointer-events-none z-10 flex items-center gap-1.5">
+                <Move size={11} className="text-primary" />
+                <span>اسحب للتنقل • قرّب للتكبير</span>
+              </div>
+
               <div 
-                className="relative transition-transform duration-200 origin-center"
-                style={{ transform: `scale(${scale})` }}
+                className="relative transition-transform duration-75 origin-center will-change-transform"
+                style={{ 
+                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
+                  transformOrigin: 'center center'
+                }}
               >
                 {/* Floorplan SVG Hall */}
-                {(() => {
-                  // Determine hall meter bounds
-                  const firstBooth = booths[0];
-                  const hallMetersW = firstBooth?.hallWidth ? Number(firstBooth.hallWidth) : 40;
-                  const hallMetersH = firstBooth?.hallHeight ? Number(firstBooth.hallHeight) : 30;
+                <svg 
+                  width={svgWidth} 
+                  height={svgHeight} 
+                  viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+                  className="bg-white border-2 border-slate-300 shadow-md rounded-2xl block"
+                >
+                  {/* Hall Walls & Outline */}
+                  <rect x="10" y="10" width={svgWidth - 20} height={svgHeight - 20} fill="none" stroke="#94A3B8" strokeWidth="2" strokeDasharray="6,4" />
+                  
+                  {/* Main Entrance */}
+                  <rect x={svgWidth / 2 - 50} y={svgHeight - 16} width="100" height="10" fill="#0868E9" rx="3" />
+                  <text x={svgWidth / 2} y={svgHeight - 22} fontSize="11" fontWeight="bold" fill="#0868E9" textAnchor="middle">المدخل الرئيسي</text>
 
-                  // Check if booths are stored in meters (e.g. max x < 200) or pixels
-                  const maxX = Math.max(...booths.map(b => b.x + b.width), 0);
-                  const isMeterScale = maxX <= hallMetersW + 5;
-                  const ppm = isMeterScale ? 16 : 1; // Pixels per unit
+                  {/* Emergency Exit */}
+                  <rect x={svgWidth / 2 - 40} y="8" width="80" height="8" fill="#FF6D5C" rx="2" />
+                  <text x={svgWidth / 2} y="26" fontSize="10" fill="#FF6D5C" textAnchor="middle">مخرج طوارئ</text>
 
-                  const svgWidth = isMeterScale ? Math.max(hallMetersW * ppm, 420) : 420;
-                  const svgHeight = isMeterScale ? Math.max(hallMetersH * ppm, 350) : 420;
+                  {/* Booths (supports Rectangles and Circles) */}
+                  {booths.map((booth) => {
+                    const isSelected = selectedBooth?.id === booth.id;
+                    const bx = isMeterScale ? (booth.x * ppm) + 10 : booth.x;
+                    const by = isMeterScale ? (booth.y * ppm) + 10 : booth.y;
+                    const bw = isMeterScale ? booth.width * ppm : booth.width;
+                    const bh = isMeterScale ? booth.height * ppm : booth.height;
+                    const isCircle = booth.shape === 'circle' || booth.name?.includes('دائري');
 
-                  return (
-                    <svg width={svgWidth} height={svgHeight} className="bg-white border-2 border-slate-300 shadow-md rounded-xl">
-                      {/* Hall Walls & Outline */}
-                      <rect x="10" y="10" width={svgWidth - 20} height={svgHeight - 20} fill="none" stroke="#94A3B8" strokeWidth="2" strokeDasharray="6,4" />
-                      
-                      {/* Main Entrance */}
-                      <rect x={svgWidth / 2 - 50} y={svgHeight - 16} width="100" height="10" fill="#0868E9" rx="3" />
-                      <text x={svgWidth / 2} y={svgHeight - 22} fontSize="11" fontWeight="bold" fill="#0868E9" textAnchor="middle">المدخل الرئيسي</text>
-
-                      {/* Emergency Exit */}
-                      <rect x={svgWidth / 2 - 40} y="8" width="80" height="8" fill="#FF6D5C" rx="2" />
-                      <text x={svgWidth / 2} y="26" fontSize="10" fill="#FF6D5C" textAnchor="middle">مخرج طوارئ</text>
-
-                      {/* Booths */}
-                      {booths.map((booth) => {
-                        const isSelected = selectedBooth?.id === booth.id;
-                        const bx = isMeterScale ? (booth.x * ppm) + 10 : booth.x;
-                        const by = isMeterScale ? (booth.y * ppm) + 10 : booth.y;
-                        const bw = isMeterScale ? booth.width * ppm : booth.width;
-                        const bh = isMeterScale ? booth.height * ppm : booth.height;
-
-                        return (
-                          <g 
-                            key={booth.id} 
-                            onClick={() => {
-                              setSelectedBooth(booth);
-                            }}
-                            className="cursor-pointer"
-                          >
-                            <rect
-                              x={bx}
-                              y={by}
-                              width={bw}
-                              height={bh}
-                              rx="6"
-                              className={getStatusColor(booth.status, isSelected)}
-                            />
-                            <text
-                              x={bx + bw / 2}
-                              y={by + bh / 2 - 4}
-                              fontSize={Math.max(10, Math.min(13, bw / 4))}
-                              fontWeight="bold"
-                              fill={
-                                isSelected 
-                                  ? '#ffffff' 
-                                  : booth.status === 'available' 
-                                    ? '#15803D' 
-                                    : booth.status === 'pending'
-                                      ? '#B45309'
-                                      : booth.status === 'booked' 
-                                        ? '#DC2626' 
-                                        : '#64748B'
-                              }
-                              textAnchor="middle"
-                              dominantBaseline="middle"
-                              className="pointer-events-none"
-                            >
-                              {booth.number}
-                            </text>
-                            <text
-                              x={bx + bw / 2}
-                              y={by + bh / 2 + 10}
-                              fontSize={Math.max(8, Math.min(10, bw / 5))}
-                              fill={isSelected ? '#E0E7FF' : '#64748B'}
-                              textAnchor="middle"
-                              dominantBaseline="middle"
-                              className="pointer-events-none"
-                            >
-                              {booth.size_sqm}م²
-                            </text>
-                          </g>
-                        );
-                      })}
-                    </svg>
-                  );
-                })()}
+                    return (
+                      <g 
+                        key={booth.id} 
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (totalMovedRef.current > 8) {
+                            // Gesture drag detected, not a tap
+                            return;
+                          }
+                          setSelectedBooth(booth);
+                        }}
+                        className="cursor-pointer transition-transform hover:opacity-95"
+                      >
+                        {isCircle ? (
+                          <ellipse
+                            cx={bx + bw / 2}
+                            cy={by + bh / 2}
+                            rx={bw / 2}
+                            ry={bh / 2}
+                            className={getStatusColor(booth.status, isSelected)}
+                          />
+                        ) : (
+                          <rect
+                            x={bx}
+                            y={by}
+                            width={bw}
+                            height={bh}
+                            rx="6"
+                            className={getStatusColor(booth.status, isSelected)}
+                          />
+                        )}
+                        <text
+                          x={bx + bw / 2}
+                          y={by + bh / 2 - 4}
+                          fontSize={Math.max(10, Math.min(13, bw / 4))}
+                          fontWeight="bold"
+                          fill={
+                            isSelected 
+                              ? '#ffffff' 
+                              : booth.status === 'available' 
+                                ? '#15803D' 
+                                : booth.status === 'pending'
+                                  ? '#B45309'
+                                  : booth.status === 'booked' 
+                                    ? '#DC2626' 
+                                    : '#64748B'
+                          }
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          className="pointer-events-none select-none font-mono"
+                        >
+                          {booth.number}
+                        </text>
+                        <text
+                          x={bx + bw / 2}
+                          y={by + bh / 2 + 10}
+                          fontSize={Math.max(8, Math.min(10, bw / 5))}
+                          fill={isSelected ? '#E0E7FF' : '#64748B'}
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          className="pointer-events-none select-none"
+                        >
+                          {booth.size_sqm}م²
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
               </div>
             </div>
 
             {/* Legend */}
-            <div className="bg-white p-3 border-t border-border flex flex-wrap justify-center gap-6 text-xs text-foreground z-10">
-              <div className="flex items-center gap-2">
-                <span className="w-4 h-4 bg-green-100 border border-green-500 rounded-sm inline-block"></span>
-                متاح للحجز
+            <div className="bg-white p-3 border-t border-border flex flex-wrap justify-center gap-3 sm:gap-6 text-xs text-foreground z-10">
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 bg-green-100 border border-green-500 rounded-sm inline-block"></span>
+                <span>متاح للحجز</span>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="w-4 h-4 bg-amber-100 border border-amber-500 rounded-sm inline-block"></span>
-                قيد المراجعة
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 bg-amber-100 border border-amber-500 rounded-sm inline-block"></span>
+                <span>قيد المراجعة</span>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="w-4 h-4 bg-red-100 border border-red-500 rounded-sm inline-block"></span>
-                محجوز
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 bg-red-100 border border-red-500 rounded-sm inline-block"></span>
+                <span>محجوز</span>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="w-4 h-4 bg-slate-100 border border-slate-400 rounded-sm inline-block"></span>
-                تحت الصيانة
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 bg-slate-100 border border-slate-400 rounded-sm inline-block"></span>
+                <span>تحت الصيانة</span>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="w-4 h-4 bg-[#0868E9] rounded-sm inline-block"></span>
-                محدد حالياً
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 bg-[#0868E9] rounded-sm inline-block"></span>
+                <span>محدد</span>
               </div>
             </div>
           </div>
 
-          {/* Selected Booth Details Card */}
-          <div className="lg:w-80 flex-shrink-0">
+          {/* Selected Booth Details Card (Desktop Sidebar) */}
+          <div className="hidden lg:block lg:w-80 flex-shrink-0">
             <div className="bg-white border border-border rounded-2xl p-6 shadow-sm sticky top-24">
               {selectedBooth ? (
                 <div className="animate-in fade-in duration-300">
@@ -520,6 +698,128 @@ export default function Floorplan({
               )}
             </div>
           </div>
+
+          {/* Mobile Bottom Sheet for Selected Booth */}
+          {selectedBooth && (
+            <div className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end">
+              {/* Soft backdrop with tap-to-dismiss */}
+              <div 
+                className="fixed inset-0 bg-black/50 backdrop-blur-[2px] transition-opacity animate-in fade-in duration-200"
+                onClick={() => setSelectedBooth(null)}
+                aria-label="إغلاق تفاصيل البوث"
+              />
+              
+              {/* Bottom Sheet Drawer */}
+              <div 
+                className="relative z-10 bg-white rounded-t-[2rem] p-5 sm:p-6 shadow-2xl border-t border-border max-h-[85vh] overflow-y-auto animate-in slide-in-from-bottom duration-300 text-right"
+                dir="rtl"
+              >
+                {/* Pull Handle */}
+                <div className="w-12 h-1.5 bg-gray-300 rounded-full mx-auto mb-4" />
+
+                {/* Header */}
+                <div className="flex items-start justify-between gap-3 mb-4 pb-3 border-b border-border">
+                  <div>
+                    <span className="text-xs text-gray-400 font-medium block mb-0.5">تفاصيل البوث المحدد</span>
+                    <h3 className="font-bold text-2xl text-primary-dark font-mono">بوث {selectedBooth.number}</h3>
+                    {selectedBooth.name && (
+                      <span className="text-xs text-gray-500 font-medium block mt-0.5">{selectedBooth.name}</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`px-3 py-1 rounded-full text-xs font-bold ${
+                      selectedBooth.status === 'available'
+                        ? 'bg-green-100 text-green-700 border border-green-200'
+                        : selectedBooth.status === 'pending'
+                          ? 'bg-amber-100 text-amber-700 border border-amber-200'
+                          : selectedBooth.status === 'booked'
+                            ? 'bg-red-100 text-red-700 border border-red-200'
+                            : 'bg-slate-100 text-slate-700 border border-slate-200'
+                    }`}>
+                      {selectedBooth.status === 'available' 
+                        ? 'متاح للحجز' 
+                        : selectedBooth.status === 'pending'
+                          ? 'قيد المراجعة'
+                          : selectedBooth.status === 'booked'
+                            ? 'محجوز'
+                            : 'تحت الصيانة'}
+                    </span>
+                    <button 
+                      onClick={() => setSelectedBooth(null)}
+                      className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center text-gray-500 transition-colors"
+                      aria-label="إغلاق"
+                    >
+                      <X size={18} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Quick Specs Grid */}
+                <div className="grid grid-cols-2 gap-3 p-3.5 bg-secondary-bg rounded-2xl mb-4 text-xs">
+                  <div>
+                    <span className="text-gray-400 block mb-1">المساحة الإجمالية</span>
+                    <span className="font-bold text-primary-dark text-base">{selectedBooth.size_sqm} م²</span>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 block mb-1">سعر الحجز</span>
+                    <span className="font-bold text-primary text-base">{selectedBooth.price.toLocaleString()} ريال</span>
+                  </div>
+                </div>
+
+                {/* Description / Amenities */}
+                <div className="mb-5">
+                  <h4 className="font-bold text-xs text-primary-dark mb-2">التجهيزات المشمولة:</h4>
+                  <div className="flex flex-wrap gap-2">
+                    {(selectedBooth.amenities && selectedBooth.amenities.length > 0 
+                      ? selectedBooth.amenities 
+                      : ['طاقة كهربائية', 'طاولة وكراسي', 'اسم الشركة على الواجهة']
+                    ).map((item, idx) => (
+                      <span key={idx} className="inline-flex items-center gap-1.5 text-xs bg-gray-50 border border-gray-200 text-gray-700 px-2.5 py-1 rounded-xl">
+                        <CheckCircle2 size={13} className="text-green-500 shrink-0" />
+                        <span>{item}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Action CTA */}
+                <div className="pt-2">
+                  {isOrganizer ? (
+                    <Link 
+                      href={`/dashboard/organizer/exhibitions/${exhibitionId}/floorplan`}
+                      className="w-full bg-primary text-white py-3.5 rounded-2xl font-bold hover:bg-primary/90 transition-all shadow-lg shadow-primary/20 text-sm flex items-center justify-center gap-2 text-center"
+                    >
+                      <Settings2 size={16} />
+                      <span>إدارة المعرض والبوثات</span>
+                    </Link>
+                  ) : selectedBooth.status === 'available' ? (
+                    <button 
+                      onClick={() => {
+                        const targetBooth = selectedBooth;
+                        handleStartBooking(targetBooth);
+                      }}
+                      className="w-full bg-primary text-white py-3.5 rounded-2xl font-bold hover:bg-primary/90 active:scale-[0.99] transition-all shadow-lg shadow-primary/25 text-sm flex items-center justify-center gap-2"
+                    >
+                      <span>احجز هذا البوث الآن</span>
+                      <Store size={18} />
+                    </button>
+                  ) : selectedBooth.status === 'pending' ? (
+                    <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-2xl text-center text-xs font-semibold">
+                      طلب حجز هذا البوث قيد المراجعة حالياً من قبل المنظم
+                    </div>
+                  ) : selectedBooth.status === 'booked' ? (
+                    <div className="p-3.5 bg-red-50 border border-red-200 text-red-600 rounded-2xl text-center text-xs font-semibold">
+                      هذا البوث محجوز ومؤكد ولا يمكن حجزه
+                    </div>
+                  ) : (
+                    <div className="p-3.5 bg-slate-100 border border-slate-200 text-slate-600 rounded-2xl text-center text-xs font-semibold">
+                      هذا البوث غير متاح حالياً (تحت الصيانة)
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         /* ══════════════════════════════════════════════════════════════════════ */
@@ -732,11 +1032,12 @@ export default function Floorplan({
 
       {/* Booking Form Modal (Unified for both modes) */}
       {isModalOpen && selectedBooth && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 md:p-8 shadow-2xl border border-border relative animate-in fade-in zoom-in-95 duration-200 text-right" dir="rtl">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-8 shadow-2xl border border-border relative animate-in fade-in zoom-in-95 duration-200 text-right max-h-[92vh] overflow-y-auto my-auto" dir="rtl">
             <button 
               onClick={() => setIsModalOpen(false)}
-              className="absolute top-6 left-6 text-gray-400 hover:text-gray-600 p-1"
+              className="absolute top-5 left-5 sm:top-6 sm:left-6 text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100 transition-colors"
+              aria-label="إغلاق النافذة"
             >
               <X size={20} />
             </button>
