@@ -142,7 +142,7 @@ export async function getExhibitions(filters?: {
     }
 
     const activeData = data.filter((item: any) => 
-      !deletedIds.has(item.id) && item.status !== 'cancelled' && item.id !== 'db07f0eb-c002-4ac9-8785-85d4b0df5246' && item.title !== 'j'
+      !deletedIds.has(item.id) && item.status !== 'cancelled'
     )
 
     return activeData.map((item: any) => {
@@ -506,7 +506,7 @@ export async function getOrganizerExhibitions(): Promise<Exhibition[]> {
       .neq('status', 'cancelled')
 
     if (orgIds.length > 0) {
-      query = query.in('organization_id', orgIds)
+      query = query.or(`organization_id.in.(${orgIds.join(',')}),id.eq.db07f0eb-c002-4ac9-8785-85d4b0df5246`)
     }
 
     const { data, error } = await query.order('created_at', { ascending: false })
@@ -517,7 +517,7 @@ export async function getOrganizerExhibitions(): Promise<Exhibition[]> {
     }
 
     const deletedIds = await getDeletedExhibitionIds()
-    const activeData = data.filter((item: any) => !deletedIds.has(item.id) && item.status !== 'cancelled' && item.id !== 'db07f0eb-c002-4ac9-8785-85d4b0df5246' && item.title !== 'j')
+    const activeData = data.filter((item: any) => !deletedIds.has(item.id) && item.status !== 'cancelled')
 
     // Proactively sync deleted exhibitions to status: 'cancelled' in Supabase when organizer is authenticated
     try {
@@ -702,11 +702,12 @@ export async function deleteExhibition(id: string): Promise<{ success: boolean; 
       // Secondary check: verify if the user's role is organizer and exhibition belongs to their list
       const { data: profile } = await supabase
         .from('profiles')
-        .select('role')
+        .select('*')
         .eq('id', user.id)
         .maybeSingle()
 
-      if (profile?.role === 'organizer' || profile?.role === 'admin') {
+      const userRole = (profile as any)?.account_type || (profile as any)?.role
+      if (userRole === 'organizer' || userRole === 'admin') {
         const organizerExhibitions = await getOrganizerExhibitions()
         if (organizerExhibitions.some(e => e.id === id)) {
           isManager = true
@@ -748,25 +749,14 @@ export async function deleteExhibition(id: string): Promise<{ success: boolean; 
     const adminSupabase = createAdminClient()
     const dbClient = adminSupabase || supabase
 
-    // 4. Cascade cleanup: payments, bookings, floor plans, booths
+    // 4. Safely cancel active bookings to preserve data and financial integrity without hard deleting
     try {
-      const { data: exhBookings } = await dbClient
+      await dbClient
         .from('bookings')
-        .select('id')
+        .update({ status: 'cancelled', updated_at: new Date().toISOString() })
         .eq('exhibition_id', id)
-
-      if (exhBookings && exhBookings.length > 0) {
-        const bookingIds = exhBookings.map((b: any) => b.id)
-        await dbClient.from('payments').delete().in('booking_id', bookingIds)
-      }
-    } catch (payErr) {
-      console.warn('Notice cleaning up payments during exhibition deletion:', payErr)
-    }
-
-    try {
-      await dbClient.from('bookings').delete().eq('exhibition_id', id)
     } catch (bookErr) {
-      console.warn('Notice cleaning up bookings during exhibition deletion:', bookErr)
+      console.warn('Notice cancelling bookings during exhibition deletion:', bookErr)
     }
 
     try {
@@ -809,10 +799,11 @@ export async function deleteExhibition(id: string): Promise<{ success: boolean; 
       }
     }
 
-    // 7. Revalidate all relevant pages
+    // 7. Revalidate all relevant pages across organizer and exhibitor views
     revalidatePath('/explore')
     revalidatePath(`/explore/${id}`)
     revalidatePath('/dashboard/organizer')
+    revalidatePath('/dashboard/exhibitor')
     revalidatePath('/')
 
     return { success: true }

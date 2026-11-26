@@ -13,6 +13,47 @@ if (apiKey) {
   }
 }
 
+/**
+ * Resilient Candidate Models List (prioritizing current high-availability Gemini models)
+ */
+const CANDIDATE_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-flash-latest'
+]
+
+/**
+ * Helper to call Gemini with multi-model fallback and timeout
+ */
+export async function callGemini(contents: string, systemInstruction?: string, timeoutMs = 12000): Promise<string | null> {
+  if (!aiClient || !apiKey) return null
+
+  const fullPrompt = systemInstruction ? `${systemInstruction}\n\n${contents}` : contents
+
+  for (const model of CANDIDATE_MODELS) {
+    try {
+      const responsePromise = aiClient.models.generateContent({
+        model,
+        contents: fullPrompt
+      })
+
+      const timeoutPromise = new Promise<never>((_, reject) => 
+        setTimeout(() => reject(new Error('TIMEOUT')), timeoutMs)
+      )
+
+      const result: any = await Promise.race([responsePromise, timeoutPromise])
+      if (result && result.text) {
+        return result.text
+      }
+    } catch (err) {
+      console.warn(`Gemini candidate ${model} failed, trying next candidate:`, err)
+    }
+  }
+
+  return null
+}
+
 export type AssistantResponse = {
   text: string
   suggestedExhibitions?: Array<{ id: string; title: string; city: string }>
@@ -20,7 +61,7 @@ export type AssistantResponse = {
 }
 
 /**
- * Smart AI Assistant for Booth Hub
+ * Smart AI Assistant for Exhibitors & Visitors (Booth Hub)
  * Answers questions about exhibitions and booths strictly using provided system data.
  */
 export async function askBoothHubAssistant(
@@ -57,26 +98,10 @@ ${exhibitionsSummary || 'لا توجد معارض حالياً'}
 ${boothsSummary || 'مخططات البوثات متوفرة داخل صفحة تفاصيل كل معرض'}
 `
 
-  // Try calling Gemini with timeout
-  if (aiClient && apiKey) {
-    try {
-      const responsePromise = aiClient.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: `${systemInstruction}\n\nسؤال المستخدم: ${question}`
-      })
-
-      // Timeout after 8 seconds to ensure fast UI response
-      const timeoutPromise = new Promise<never>((_, reject) => 
-        setTimeout(() => reject(new Error('TIMEOUT')), 8000)
-      )
-
-      const result: any = await Promise.race([responsePromise, timeoutPromise])
-      if (result && result.text) {
-        return { text: result.text }
-      }
-    } catch (err) {
-      console.warn('Gemini API call timed out or failed, using intelligent rule-based fallback based on DB:', err)
-    }
+  // Try calling Gemini with fallback
+  const aiText = await callGemini(`سؤال المستخدم: ${question}`, systemInstruction, 9000)
+  if (aiText) {
+    return { text: aiText }
   }
 
   // Robust, accurate fallback based strictly on DB records
@@ -129,54 +154,255 @@ export async function recommendBoothsAI(
   exhibitions: Exhibition[],
   booths: BoothData[]
 ) {
-  // Filter exhibitions matching city
   const cityExhibitions = exhibitions.filter(e => !criteria.city || e.city.includes(criteria.city) || criteria.city === 'الكل')
   
-  // Available booths within budget
   const availableBooths = booths.filter(b => 
     b.status === 'available' && 
     (!criteria.budget || b.price <= criteria.budget) &&
     (!criteria.space || b.size_sqm >= criteria.space)
   )
 
-  const contextData = {
-    activity: criteria.activityType,
-    city: criteria.city,
-    budget: criteria.budget,
-    space: criteria.space,
-    matchingExhibitionsCount: cityExhibitions.length,
-    availableBoothsCount: availableBooths.length
-  }
-
-  let aiAdvice = ''
-  if (aiClient && apiKey) {
-    try {
-      const prompt = `
-بصفتك خبير تخطيط معارض في بوث هب:
+  const prompt = `
+بصفتك خبير تخطيط معارض في منصة بوث هب السعودية:
 لدينا عارض نشاطه: "${criteria.activityType}"
 المدينة المستهدفة: "${criteria.city}"
 الميزانية المتاحة: ${criteria.budget || 'غير محددة'} ريال
 المساحة المطلوبة: ${criteria.space || 'غير محددة'} م²
 
-قدم نصيحة مختصرة ومباشرة (فقرة واحدة أو نقطتين) تشرح أفضل موقع للبوث ومزايا المساحة لنشاطه.
+قدم نصيحة تسويقية مختصرة ومباشرة (فقرة واحدة أو نقطتين) تشرح أفضل موقع للبوث ومزايا المساحة لنشاطه لجذب الزوار.
 `
-      const res = await aiClient.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: prompt
-      })
-      aiAdvice = res.text || ''
-    } catch (e) {
-      console.warn('Gemini recommendation advice fallback')
-    }
-  }
-
-  if (!aiAdvice) {
-    aiAdvice = `لنشاط "${criteria.activityType}"، يُفضل اختيار بوث متوسط المساحة بالقرب من الممرات الرئيسية لضمان تدفق أعلى للزوار وإتاحة مساحة كافية لعرض المنتجات والتفاعل المباشر.`
-  }
+  const aiAdvice = await callGemini(prompt) || `لنشاط "${criteria.activityType}"، يُفضل اختيار بوث متوسط المساحة بالقرب من الممرات الرئيسية لضمان تدفق أعلى للزوار وإتاحة مساحة كافية لعرض المنتجات والتفاعل المباشر.`
 
   return {
     advice: aiAdvice,
     exhibitions: cityExhibitions,
     booths: availableBooths.slice(0, 4)
+  }
+}
+
+/**
+ * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ * Organizer AI Studio - Server-side Gemini Helpers
+ * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ */
+
+export type OrganizerTaskType = 
+  | 'description'
+  | 'pricing'
+  | 'terms'
+  | 'naming'
+  | 'booth_descriptions'
+  | 'layout_advice'
+
+interface OrganizerParams {
+  title?: string
+  category?: string
+  city?: string
+  venue?: string
+  startDate?: string
+  endDate?: string
+  targetAudience?: string
+  tone?: string
+  boothSizes?: string
+  pricingTier?: string
+  customPrompt?: string
+}
+
+/**
+ * Generate Structured Content for Organizers
+ */
+export async function generateOrganizerContentAI(
+  task: OrganizerTaskType,
+  params: OrganizerParams
+): Promise<{ success: boolean; result: string; error?: string }> {
+  const {
+    title = '',
+    category = '',
+    city = 'الرياض',
+    venue = '',
+    startDate = '',
+    endDate = '',
+    targetAudience = '',
+    tone = 'تسويقي حماسي',
+    boothSizes = '9م², 18م², 36م²',
+    pricingTier = '',
+    customPrompt = ''
+  } = params
+
+  const systemInstruction = `
+أنت "استوديو الذكاء الاصطناعي لمنظّمي المعارض" في منصة "بوث هب | Booth Hub" السعودية.
+مهمتك: تقديم استشارات احترافية ونصوص جاهزة رفيعة المستوى لمساعدة المنظم في تسويق معرضه، تسعير أجنحته، صياغة لوائحه، وجذب العارضين.
+الأسلوب: لغة عربية فصحى احترافية، دقيقة، ملائمة للسوق التجاري ومعايير المعارض والمؤتمرات في المملكة العربية السعودية.
+التنسيق: استخدم عناوين ونقاط واضحة وتنسيق Markdown جذاب ومقروء.
+`
+
+  let prompt = ''
+
+  switch (task) {
+    case 'description':
+      prompt = `
+المطلوب: صياغة أوصاف احترافية لمعرض تجاري بمواصفات المنظم التالية:
+- اسم المعرض: "${title || 'معرض تجاري'}"
+- مجال المعرض والتصنيف: "${category || 'عام'}"
+- المدينة والمكان: "${city}" ${venue ? `- ${venue}` : ''}
+- الجمهور والشركات المستهدفة: "${targetAudience || 'الشركات والمهتمين بالقطاع'}"
+- النبرة والأسلوب المفضل: "${tone}"
+${customPrompt ? `- تفاصيل إضافية من المنظم: "${customPrompt}"` : ''}
+
+الرجاء تقديم 3 خيارات مختلفة ومتكاملة:
+### الخيار الأول: وصف تسويقي جاذب وشامل (للصفحة الرئيسية وحملات التسويق)
+(ركز على القيمة للعارضين وحجم الفرص التجارية)
+
+### الخيار الثاني: نبذة رسمية مؤسسية (للكتيبات والعروض الرسمية والرعاة)
+(ركز على الأهداف الاستراتيجية ومحاور المعرض)
+
+### الخيار الثالث: نقاط القوة ومزايا المشاركة للعارضين (Bullet Points)
+(4 إلى 5 نقاط رئيسية تشجع العارض على حجز البوث الآن)
+`
+      break
+
+    case 'pricing':
+      prompt = `
+المطلوب: تقديم استراتيجية تسعير مقترحة لبوثات المعرض بناءً على معايير السوق السعودي:
+- اسم المعرض: "${title || 'المعرض'}"
+- المدينة: "${city}"
+- قطاع المعرض: "${category || 'تجاري'}"
+- مساحات البوثات المتاحة: "${boothSizes}"
+- نوع أو فئة المعرض: "${pricingTier || 'معرض تجاري عام'}"
+${customPrompt ? `- ملاحظات المنظم: "${customPrompt}"` : ''}
+
+قدم تقريراً منظماً يتضمن:
+1. **جدول الأسعار المقترحة بالريال السعودي (SAR)**:
+   - البوث القياسي (Standard 9m²)
+   - البوث المتوسط / ركنية (Corner 18m²)
+   - بوثات الجزيرة والمساحات الكبرى (Island / VIP 36m² فأكثر)
+2. **عوامل تحديد السعر والقيمة المضافة**:
+   - نسبة الزيادة للمواقع القريبة من المدخل الرئيسي والممرات المركزية.
+   - مزايا تسعير الحجز المبكر (Early Bird).
+3. **نصيحة المنصة**: توصية لتحقيق أعلى معدل إشغال بأسرع وقت.
+`
+      break
+
+    case 'terms':
+      prompt = `
+المطلوب: صياغة شروط وأحكام مشاركة نظامية واحترافية لمعرض:
+- اسم المعرض: "${title || 'المعرض'}"
+- المدينة: "${city}"
+- قطاع المعرض: "${category || 'تجاري'}"
+${customPrompt ? `- اشتراطات خاصة من المنظم: "${customPrompt}"` : ''}
+
+صِغ الشروط بصيغة قانونية وتنظيمية واضحة تشمل البنود التالية المتوافقة مع تنظيمات المعارض السعودية:
+1. **شروط الحجز وسداد الدفعات المالية**.
+2. **مواعيد الدخول وتجهيز الديكورات والتفكيك**.
+3. **الالتزام بالهوية والارتفاعات المسموحة للأجنحة**.
+4. **سياسة الإلغاء والتعديل والاسترداد**.
+5. **معايير الأمن والسلامة وإرشادات الدفاع المدني**.
+6. **حقوق الملكية الفكرية وعرض المنتجات المرخصة**.
+`
+      break
+
+    case 'naming':
+      prompt = `
+المطلوب: اقتراح 5 أسماء تسويقية مميزة ومبتكرة لمعرض جديد:
+- قطاع وتخصص المعرض: "${category || 'معرض تجاري'}"
+- المدينة المستهدفة: "${city}"
+- الفئة المستهدفة: "${targetAudience || 'رواد الأعمال والشركات والمستهلكين'}"
+- طابع الاسم: "${tone || 'عصري وتقني ومبتكر'}"
+${customPrompt ? `- أفكار مبدئية: "${customPrompt}"` : ''}
+
+لكل اسم من الأسماء الخمسة، اذكر:
+1. **الاسم المقترح (بالعربية مع مكافئه الإنجليزي المقترح)**.
+2. **الشعار اللفظي الترويجي (Slogan)**.
+3. **سبب وتبرير التسمية والانطباع الذهني**.
+`
+      break
+
+    case 'booth_descriptions':
+      prompt = `
+المطلوب: كتابة وصف ترويجي مخصص للبوثات والأجنحة لتشجيع العارضين على حجزها في معرض "${title || 'المعرض'}":
+- أحجام البوثات ومواقعها: "${boothSizes}"
+- التجهيزات المتاحة: (كهرباء، طاولة وكراسي، لوحة اسم، إنترنت، إضاءة)
+${customPrompt ? `- تفاصيل خاصة: "${customPrompt}"` : ''}
+
+قدم:
+1. **نص ترويجي للبوث القياسي (Standard Booth)**: يبرز الكفاءة والسعر الاقتصادي والتواصل المباشر.
+2. **نص ترويجي لبلوث الزاوية (Corner Booth)**: يبرز الإطلالة المزدوجة ومضاعفة ظهور العلامة التجارية.
+3. **نص ترويجي لبوث المساحات المميزة (VIP / Island)**: يبرز الفخامة والهيمنة البصرية على القاعة.
+4. **قائمة التجهيزات القياسية المقترحة** لجعل البوث جاهزاً للعرض الفوري.
+`
+      break
+
+    case 'layout_advice':
+      prompt = `
+المطلوب: تقديم استشارات هندسية وتنظيمية لتوزيع قاعة المعرض والمخطط الهندسي:
+- اسم المعرض: "${title || 'المعرض'}"
+- المدينة والمكان: "${city}" ${venue ? `- ${venue}` : ''}
+- المساحات والبوثات المتوقعة: "${boothSizes}"
+${customPrompt ? `- أبعاد القاعة أو متطلبات خاصة: "${customPrompt}"` : ''}
+
+قدم دليلاً تنظيمياً عملياً يتضمن:
+1. **توزيع الممرات (Aisles Layout)**: العرض الموصى به للممرات الرئيسية والفرعية لسلامة الزوار والتوافق مع الدفاع المدني.
+2. **تموضع بوثات الرعاة والشركات الكبرى**: أفضل المواقع لخلق مسارات تدفق طبيعية وتجنب الازدحام.
+3. **مناطق التسجيل والخدمات والاستراحة**: أين توضع لضمان تجربة سلسة.
+4. **التجهيزات التقنية واللوجستية**: نقاط تغذية الكهرباء، الأمن، ومخارج الطوارئ.
+`
+      break
+
+    default:
+      prompt = `قدم استشارة احترافية لتنظيم المعارض بناءً على المعطيات: ${JSON.stringify(params)}`
+  }
+
+  const generated = await callGemini(prompt, systemInstruction, 14000)
+
+  if (!generated) {
+    return {
+      success: false,
+      result: '',
+      error: 'تعذر الاتصال بخدمة الذكاء الاصطناعي حالياً. يرجى المحاولة بعد لحظات.'
+    }
+  }
+
+  return {
+    success: true,
+    result: generated
+  }
+}
+
+/**
+ * Organizer AI Advisor - Interactive Management Chat
+ */
+export async function askOrganizerAdvisorAI(
+  question: string,
+  organizerContext: {
+    organizerName?: string
+    exhibitionsSummary: string
+    totalBoothsCount?: number
+    totalBookingsCount?: number
+  }
+): Promise<{ text: string }> {
+  const systemInstruction = `
+أنت "المستشار الذكي لإدارة المعارض" في منصة "بوث هب | Booth Hub" بالمملكة العربية السعودية.
+أنت تتحدث حصراً مع "منظّم معارض" مسجّل في المنصة.
+مهمتك: تقديم نصائح عملية وإدارية وتسويقية لمساعدته في إدارة معارضه، زيادة إشغال البوثات، تسعير الأجنحة، تنظيم المخططات، والتعامل مع طلبات العارضين.
+
+بيانات معارض هذا المنظم المسجلة حالياً في المنصة:
+${organizerContext.exhibitionsSummary || 'لم يقم المنظم بنشر معارض حتى الآن.'}
+إجمالي البوثات لديه: ${organizerContext.totalBoothsCount || 0}
+إجمالي الحجوزات: ${organizerContext.totalBookingsCount || 0}
+
+قواعد الإجابة:
+1. تحدث كخبير إدارة معارض سعودي متمرس وودود.
+2. وجه نصائحك وفق لوائح السوق السعودي ومنصة بوث هب.
+3. كن عملياً ومباشراً وداعماً لأهداف المنظم.
+`
+
+  const aiText = await callGemini(`سؤال المنظم: ${question}`, systemInstruction, 10000)
+
+  if (aiText) {
+    return { text: aiText }
+  }
+
+  return {
+    text: `أهلاً بك! لمساعدتك في تحقيق أعلى نجاح لمعرضك، ننصحك بالتركيز على إبراز مزايا موقع المعرض، وتقديم خطط تسعير مبكرة (Early Bird) للعارضين، ومشاركة المخطط التفاعلي مباشرة مع الشركات المستهدفة. كيف يمكنني خدمتك في تفاصيل أخرى اليوم؟`
   }
 }

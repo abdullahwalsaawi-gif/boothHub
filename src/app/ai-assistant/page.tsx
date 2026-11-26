@@ -3,7 +3,7 @@ import { useState } from 'react';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import Link from 'next/link';
-import { Sparkles, Send, Bot, User, ArrowLeft, Store, MapPin, Loader2, Compass } from 'lucide-react';
+import { Sparkles, Send, Bot, User, ArrowLeft, Store, MapPin, Loader2, Compass, LayoutDashboard } from 'lucide-react';
 import { SAUDI_REGIONS } from '@/lib/saudi-regions';
 
 type Message = {
@@ -116,6 +116,28 @@ export default function AIAssistantPage() {
             <p className="text-foreground text-sm">
               اسأل عن المعارض المتاحة، قارن بين المواقع والأسعار، واحصل على توصيات فورية مبنية على بيانات المنصة الحقيقية.
             </p>
+          </div>
+
+          {/* Organizer Notice Banner */}
+          <div className="mb-8 p-4 md:p-5 rounded-2xl bg-gradient-to-r from-[#EDF5FF] to-blue-50/60 border border-[#0868E9]/20 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#102E70] text-white flex items-center justify-center shrink-0">
+                <LayoutDashboard size={18} className="text-[#FF6D5C]" />
+              </div>
+              <div className="text-right">
+                <h3 className="font-bold text-xs md:text-sm text-[#102E70]">هل أنت منظّم فعاليات وتبحث عن أدوات المنظم؟</h3>
+                <p className="text-[11px] md:text-xs text-slate-500">
+                  لقد خصصنا لك <strong>استوديو الذكاء الاصطناعي للمنظمين</strong> داخل لوحة التحكم لصياغة الأوصاف، اقتراح الأسعار، كتابة الشروط، وتخطيط القاعة.
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/dashboard/organizer"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#0868E9] text-white font-bold text-xs rounded-xl hover:bg-[#0868E9]/90 transition-colors shrink-0 shadow-sm"
+            >
+              <Sparkles size={13} className="text-[#FF6D5C]" />
+              <span>الانتقال لاستوديو المنظم</span>
+            </Link>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">

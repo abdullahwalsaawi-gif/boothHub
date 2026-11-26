@@ -50,6 +50,7 @@ import { signOut } from '@/app/actions/auth';
 import { getExhibitionImage } from '@/lib/utils';
 import CreateExhibitionModal from '@/components/CreateExhibitionModal';
 import EditExhibitionModal from '@/components/EditExhibitionModal';
+import OrganizerAIAssistant from '@/components/OrganizerAIAssistant';
 
 type TabType = 'overview' | 'exhibitions' | 'booths' | 'bookings' | 'exhibitors' | 'analytics' | 'ai' | 'notifications' | 'settings';
 
@@ -172,8 +173,10 @@ export default function OrganizerDashboardClient({
       setActionMessage({ text: res.error || 'فشل حذف المعرض', type: 'error' });
     } else {
       const deletedTitle = targetEx.title;
-      // Optimistic instant state update
+      // Optimistic instant state update across exhibitions, booths, and bookings
       setExhibitions(prev => prev.filter(e => e.id !== targetEx.id));
+      setBooths(prev => prev.filter(b => b.exhibition_id !== targetEx.id));
+      setBookings(prev => prev.filter(b => b.exhibition_id !== targetEx.id));
       setDeleteExhibitionModal(null);
       setDeleteModalError(null);
       setActionMessage({ text: `تم حذف المعرض "${deletedTitle}" وكافة بياناته بنجاح`, type: 'success' });
@@ -774,13 +777,13 @@ export default function OrganizerDashboardClient({
                     <p className="text-xs text-blue-100 leading-relaxed mb-5">
                       استخدم ذكاء Google Gemini لتحسين صياغة وصف معرضك، وتحديد الأسعار المثالية للبوثات، وكتابة شروط مشاركة احترافية.
                     </p>
-                    <Link
-                      href="/ai-assistant"
-                      className="inline-flex items-center gap-2 px-4 py-2.5 bg-white text-[#102E70] font-bold text-xs rounded-xl hover:bg-blue-50 transition-colors shadow-sm"
+                    <button
+                      onClick={() => setActiveTab('ai')}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 bg-white text-[#102E70] font-bold text-xs rounded-xl hover:bg-blue-50 transition-colors shadow-sm cursor-pointer"
                     >
                       <Sparkles size={14} className="text-[#FF6D5C]" />
                       <span>بدء استشارة الذكاء الاصطناعي</span>
-                    </Link>
+                    </button>
                   </div>
 
                   {/* Floorplan Editor Direct Shortcut */}
@@ -1827,65 +1830,12 @@ export default function OrganizerDashboardClient({
             </div>
           )}
 
-          {/* ━━━━━━━━━━━━━━━━━━━━ Tab 7: المساعد الذكي (AI Assistant) ━━━━━━━━━━━━━━━━━━━━ */}
+          {/* ━━━━━━━━━━━━━━━━━━━━ Tab 7: استوديو الذكاء الاصطناعي للمنظم ━━━━━━━━━━━━━━━━━━━━ */}
           {activeTab === 'ai' && (
-            <div className="bg-white rounded-3xl border border-slate-200/90 p-8 shadow-xs max-w-4xl mx-auto space-y-6">
-              <div className="flex items-center gap-3 pb-6 border-b border-slate-100">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-[#102E70] to-[#0868E9] text-white flex items-center justify-center font-bold">
-                  <Sparkles size={24} className="text-[#FF6D5C]" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-bold text-[#102E70]">مستشار المنظم الذكي (Google Gemini)</h2>
-                  <p className="text-xs text-slate-400">تحليل ذكي لمعارضك وبوثاتك واقتراح استراتيجيات تسعير وشروط مشاركة</p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {[
-                  {
-                    title: 'صياغة وصف احترافي',
-                    desc: 'توليد نبذة تسويقية جذابة لمعرضك لجذب أكبر عدد من العارضين والشركات.',
-                    action: 'صياغة الوصف'
-                  },
-                  {
-                    title: 'اقتراح تسعير البوثات',
-                    desc: 'تحليل المساحات والمواقع الاستراتيجية قرب المداخل لاقتراح أسعار عادلة وتنافسية.',
-                    action: 'اقتراح الأسعار'
-                  },
-                  {
-                    title: 'شروط وبنود المشاركة',
-                    desc: 'صياغة بنود تنظيمية متوافقة مع لوائح المعارض والمؤتمرات السعودية.',
-                    action: 'توليد الشروط'
-                  }
-                ].map((c, i) => (
-                  <div key={i} className="p-5 rounded-2xl bg-slate-50 border border-slate-100 flex flex-col justify-between">
-                    <div>
-                      <h4 className="font-bold text-sm text-[#102E70] mb-2">{c.title}</h4>
-                      <p className="text-xs text-slate-500 leading-relaxed mb-4">{c.desc}</p>
-                    </div>
-                    <Link
-                      href="/ai-assistant"
-                      className="w-full py-2 bg-white border border-[#0868E9] text-[#0868E9] hover:bg-[#0868E9] hover:text-white rounded-xl text-xs font-bold text-center transition-all"
-                    >
-                      {c.action}
-                    </Link>
-                  </div>
-                ))}
-              </div>
-
-              <div className="p-6 rounded-2xl bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <h4 className="font-bold text-sm text-[#102E70] mb-1">هل لديك استفسار محدد حول إدارة المعارض؟</h4>
-                  <p className="text-xs text-slate-600">المساعد الذكي مبرمج بالكامل على بيانات منصة بوث هب وأنظمتها.</p>
-                </div>
-                <Link
-                  href="/ai-assistant"
-                  className="px-5 py-2.5 bg-[#0868E9] text-white rounded-xl text-xs font-bold hover:bg-[#0868E9]/90 transition-colors shadow-sm shrink-0 text-center"
-                >
-                  فتح المحادثة الذكية
-                </Link>
-              </div>
-            </div>
+            <OrganizerAIAssistant
+              exhibitions={exhibitions}
+              profile={profile}
+            />
           )}
 
           {/* ━━━━━━━━━━━━━━━━━━━━ Tab 8: الإشعارات (Notifications) ━━━━━━━━━━━━━━━━━━━━ */}
