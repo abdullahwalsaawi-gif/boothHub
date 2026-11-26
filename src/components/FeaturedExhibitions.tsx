@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import Image from 'next/image';
-import { ArrowLeft, MapPin, Calendar, Store, Settings, UtensilsCrossed, BookOpen, Layers } from 'lucide-react';
+import { ArrowLeft, MapPin, Calendar, Store, Settings, UtensilsCrossed, BookOpen, Layers, Building2, Landmark, HeartPulse, Coffee, Shirt, Tag, Sparkles } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Exhibition } from '@/app/actions/exhibitions';
 
@@ -46,8 +46,15 @@ export default function FeaturedExhibitions({ exhibitions }: FeaturedExhibitions
   // Helper for category icon
   const getCategoryIcon = (category: string) => {
     if (category.includes('تقنية')) return <Settings size={13} className="text-[#086BEE]" />;
+    if (category.includes('عقار')) return <Building2 size={13} className="text-[#086BEE]" />;
+    if (category.includes('قهوة') || category.includes('مشروبات')) return <Coffee size={13} className="text-[#086BEE]" />;
     if (category.includes('أغذية')) return <UtensilsCrossed size={13} className="text-[#086BEE]" />;
-    if (category.includes('ثقافة')) return <BookOpen size={13} className="text-[#086BEE]" />;
+    if (category.includes('تراث')) return <Landmark size={13} className="text-[#086BEE]" />;
+    if (category.includes('ثقافة') || category.includes('كتب')) return <BookOpen size={13} className="text-[#086BEE]" />;
+    if (category.includes('صحة')) return <HeartPulse size={13} className="text-[#086BEE]" />;
+    if (category.includes('عطور') || category.includes('تجميل')) return <Sparkles size={13} className="text-[#086BEE]" />;
+    if (category.includes('أزياء') || category.includes('ملابس')) return <Shirt size={13} className="text-[#086BEE]" />;
+    if (category.includes('علامات') || category.includes('منتجات')) return <Tag size={13} className="text-[#086BEE]" />;
     return <Layers size={13} className="text-[#086BEE]" />;
   };
 

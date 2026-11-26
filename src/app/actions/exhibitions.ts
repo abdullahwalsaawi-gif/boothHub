@@ -113,7 +113,20 @@ export async function getExhibitions(filters?: {
     }
 
     if (filters?.category && filters.category !== 'الكل' && filters.category !== 'النوع') {
-      query = query.eq('category', filters.category)
+      const catFilter = filters.category.trim()
+      if (catFilter === 'ثقافة وكتب' || catFilter === 'ثقافة') {
+        query = query.or('category.eq.ثقافة وكتب,category.eq.ثقافة,category.ilike.%ثقافة%')
+      } else if (catFilter === 'قهوة ومشروبات' || catFilter === 'قهوة') {
+        query = query.or('category.eq.قهوة ومشروبات,category.eq.قهوة,category.ilike.%قهوة%')
+      } else if (catFilter === 'عطور وتجميل' || catFilter === 'عطور') {
+        query = query.or('category.eq.عطور وتجميل,category.eq.عطور,category.ilike.%عطور%')
+      } else if (catFilter === 'أزياء وملابس' || catFilter === 'ملابس' || catFilter === 'أزياء') {
+        query = query.or('category.eq.أزياء وملابس,category.eq.أزياء,category.eq.ملابس,category.ilike.%أزياء%,category.ilike.%ملابس%')
+      } else if (catFilter === 'تراث وثقافة' || catFilter === 'تراث') {
+        query = query.or('category.eq.تراث وثقافة,category.eq.تراث,category.ilike.%تراث%')
+      } else {
+        query = query.eq('category', catFilter)
+      }
     }
 
     if (filters?.search) {
@@ -135,7 +148,14 @@ export async function getExhibitions(filters?: {
             ((c === 'القصيم' || c === 'بريدة') && (exCity.includes('قصيم') || exCity.includes('بريدة') || exVenue.includes('قصيم') || exVenue.includes('بريدة')))
           if (!matches) return false
         }
-        if (filters?.category && filters.category !== 'الكل' && filters.category !== 'النوع' && ex.category !== filters.category) return false
+        if (filters?.category && filters.category !== 'الكل' && filters.category !== 'النوع') {
+          const fc = filters.category.trim()
+          const ec = ex.category.trim()
+          const catMatch = ec === fc || 
+            (fc === 'ثقافة وكتب' && ec === 'ثقافة') || 
+            (fc === 'قهوة ومشروبات' && (ec.includes('قهوة') || ec.includes('مشروبات')))
+          if (!catMatch) return false
+        }
         if (filters?.search && !ex.title.includes(filters.search)) return false
         return true
       })

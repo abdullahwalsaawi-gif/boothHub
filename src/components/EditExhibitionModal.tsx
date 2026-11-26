@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { X, Loader2, AlertCircle, CheckCircle2, MapPin, Edit3, Trash2 } from 'lucide-react';
 import { Exhibition, updateExhibition } from '@/app/actions/exhibitions';
 import { SAUDI_REGIONS } from '@/lib/saudi-regions';
+import { EXHIBITION_CATEGORIES, normalizeCategoryName, checkCategoryDescriptionConflict } from '@/lib/categories';
 import ImageUploadArea from '@/components/ImageUploadArea';
 
 interface EditExhibitionModalProps {
@@ -25,6 +26,7 @@ export default function EditExhibitionModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [categoryWarning, setCategoryWarning] = useState<string | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -69,6 +71,17 @@ export default function EditExhibitionModal({
     const formData = new FormData(e.currentTarget);
     formData.set('id', exhibition?.id || '');
     formData.set('city', selectedCity);
+
+    const titleVal = (formData.get('title') as string) || '';
+    const descVal = (formData.get('description') as string) || '';
+    const catVal = (formData.get('category') as string) || '';
+
+    const conflict = checkCategoryDescriptionConflict(catVal, titleVal, descVal);
+    if (conflict.hasConflict && conflict.message) {
+      setCategoryWarning(conflict.message);
+    } else {
+      setCategoryWarning(null);
+    }
 
     try {
       const res = await updateExhibition(formData);
@@ -154,20 +167,33 @@ export default function EditExhibitionModal({
           </div>
 
           <div>
-            <label className="text-xs font-bold text-[#102E70] block mb-1">التصنيف *</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-bold text-[#102E70] block">التصنيف *</label>
+              <span className="text-[11px] text-gray-400 font-normal">10 تصنيفات معتمدة</span>
+            </div>
             <select 
               name="category" 
               required
-              defaultValue={exhibition.category}
-              className="w-full px-4 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-sm focus:outline-none focus:border-[#0868E9] font-medium"
+              defaultValue={normalizeCategoryName(exhibition.category)}
+              onChange={() => setCategoryWarning(null)}
+              className="w-full px-4 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-sm focus:outline-none focus:border-[#0868E9] font-medium text-[#102E70]"
             >
-              <option value="تقنية">تقنية</option>
-              <option value="عقارات">عقارات</option>
-              <option value="أغذية">أغذية</option>
-              <option value="تراث وثقافة">تراث وثقافة</option>
-              <option value="ثقافة">ثقافة وكتب</option>
-              <option value="صحة">صحة</option>
+              {EXHIBITION_CATEGORIES.map((cat) => (
+                <option key={cat.id} value={cat.name}>
+                  {cat.name}
+                </option>
+              ))}
+              {/* Backwards compatibility for legacy stored values */}
+              {exhibition.category === 'ثقافة' && (
+                <option value="ثقافة">ثقافة وكتب (قيمة سابقة)</option>
+              )}
             </select>
+            {categoryWarning && (
+              <div className="mt-2 p-2.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs flex items-start gap-2">
+                <AlertCircle size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                <span>{categoryWarning}</span>
+              </div>
+            )}
           </div>
 
           {/* Saudi Region & City */}

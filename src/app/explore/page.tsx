@@ -2,16 +2,24 @@ import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import Image from 'next/image';
-import { Search, MapPin, Calendar, Filter, ArrowLeft, Store, Sparkles, Settings, UtensilsCrossed, BookOpen, Layers } from 'lucide-react';
+import { Search, MapPin, Calendar, Filter, ArrowLeft, Store, Sparkles, Settings, UtensilsCrossed, BookOpen, Layers, Building2, Landmark, HeartPulse, Coffee, Shirt, Tag } from 'lucide-react';
 import { getExhibitions, Exhibition } from '@/app/actions/exhibitions';
 import { getExhibitionImage } from '@/lib/utils';
 import { SAUDI_REGIONS } from '@/lib/saudi-regions';
+import { EXHIBITION_CATEGORIES } from '@/lib/categories';
 
 // Helper for category icon matching the homepage
 const getCategoryIcon = (category: string) => {
   if (category.includes('تقنية')) return <Settings size={13} className="text-[#086BEE]" />;
+  if (category.includes('عقار')) return <Building2 size={13} className="text-[#086BEE]" />;
+  if (category.includes('قهوة') || category.includes('مشروبات')) return <Coffee size={13} className="text-[#086BEE]" />;
   if (category.includes('أغذية')) return <UtensilsCrossed size={13} className="text-[#086BEE]" />;
-  if (category.includes('ثقافة')) return <BookOpen size={13} className="text-[#086BEE]" />;
+  if (category.includes('تراث')) return <Landmark size={13} className="text-[#086BEE]" />;
+  if (category.includes('ثقافة') || category.includes('كتب')) return <BookOpen size={13} className="text-[#086BEE]" />;
+  if (category.includes('صحة')) return <HeartPulse size={13} className="text-[#086BEE]" />;
+  if (category.includes('عطور') || category.includes('تجميل')) return <Sparkles size={13} className="text-[#086BEE]" />;
+  if (category.includes('أزياء') || category.includes('ملابس')) return <Shirt size={13} className="text-[#086BEE]" />;
+  if (category.includes('علامات') || category.includes('منتجات')) return <Tag size={13} className="text-[#086BEE]" />;
   return <Layers size={13} className="text-[#086BEE]" />;
 };
 
@@ -167,11 +175,11 @@ export default async function Explore({
                   className="px-4 py-3.5 bg-white/90 border border-[#E2E8F0] rounded-xl sm:rounded-2xl text-sm focus:outline-none focus:border-[#086BEE] focus:bg-white focus:ring-2 focus:ring-[#086BEE]/15 transition-all min-w-[130px] font-semibold text-[#082B78] cursor-pointer"
                 >
                   <option value="النوع">كل التصنيفات</option>
-                  <option value="تقنية">تقنية</option>
-                  <option value="أغذية">أغذية</option>
-                  <option value="تراث وثقافة">تراث وثقافة</option>
-                  <option value="ثقافة">ثقافة وكتب</option>
-                  <option value="عقارات">عقارات</option>
+                  {EXHIBITION_CATEGORIES.map((cat) => (
+                    <option key={cat.id} value={cat.name}>
+                      {cat.name}
+                    </option>
+                  ))}
                 </select>
 
                 <button 

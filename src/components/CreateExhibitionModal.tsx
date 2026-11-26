@@ -20,6 +20,7 @@ import { useRouter } from 'next/navigation';
 import { createExhibition } from '@/app/actions/exhibitions';
 import { registerExhibitionPlanMode } from '@/app/actions/floorplan';
 import { SAUDI_REGIONS } from '@/lib/saudi-regions';
+import { EXHIBITION_CATEGORIES, checkCategoryDescriptionConflict } from '@/lib/categories';
 import FloorplanEditor from '@/components/FloorplanEditor';
 import BoothsListEditor from '@/components/BoothsListEditor';
 import ImageUploadArea from '@/components/ImageUploadArea';
@@ -43,6 +44,8 @@ export default function CreateExhibitionModal() {
   const [selectedMethod, setSelectedMethod] = useState<'floorplan' | 'list'>('floorplan');
   const [createdExhibitionId, setCreatedExhibitionId] = useState<string | null>(null);
   const [createdExhibitionTitle, setCreatedExhibitionTitle] = useState<string>('');
+  const [categoryWarning, setCategoryWarning] = useState<string | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<string>('تقنية');
 
   // Region and City States
   const [selectedRegionId, setSelectedRegionId] = useState<string>('qassim');
@@ -67,6 +70,15 @@ export default function CreateExhibitionModal() {
     formData.set('region', currentRegion.shortName);
 
     const titleVal = (formData.get('title') as string) || 'معرض جديد';
+    const descVal = (formData.get('description') as string) || '';
+    const catVal = (formData.get('category') as string) || selectedCategory;
+
+    const conflict = checkCategoryDescriptionConflict(catVal, titleVal, descVal);
+    if (conflict.hasConflict && conflict.message) {
+      setCategoryWarning(conflict.message);
+    } else {
+      setCategoryWarning(null);
+    }
 
     try {
       const res = await createExhibition(formData);
@@ -170,19 +182,32 @@ export default function CreateExhibitionModal() {
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-[#102E70] block mb-1">التصنيف *</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-bold text-[#102E70] block">التصنيف *</label>
+                    <span className="text-[11px] text-gray-400 font-normal">10 تصنيفات معتمدة</span>
+                  </div>
                   <select 
                     name="category" 
                     required
-                    className="w-full px-4 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-sm focus:outline-none focus:border-[#0868E9] font-medium"
+                    value={selectedCategory}
+                    onChange={(e) => {
+                      setSelectedCategory(e.target.value);
+                      setCategoryWarning(null);
+                    }}
+                    className="w-full px-4 py-2.5 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-sm focus:outline-none focus:border-[#0868E9] font-medium text-[#102E70]"
                   >
-                    <option value="تقنية">تقنية</option>
-                    <option value="عقارات">عقارات</option>
-                    <option value="أغذية">أغذية</option>
-                    <option value="تراث وثقافة">تراث وثقافة</option>
-                    <option value="ثقافة">ثقافة وكتب</option>
-                    <option value="صحة">صحة</option>
+                    {EXHIBITION_CATEGORIES.map((cat) => (
+                      <option key={cat.id} value={cat.name}>
+                        {cat.name}
+                      </option>
+                    ))}
                   </select>
+                  {categoryWarning && (
+                    <div className="mt-2 p-2.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs flex items-start gap-2">
+                      <AlertCircle size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                      <span>{categoryWarning}</span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Saudi Region & City */}

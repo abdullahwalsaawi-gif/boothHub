@@ -89,7 +89,11 @@ export function getExhibitionImage(
   }
 
   // Fallbacks by category
-  if (cat.includes('أغذية')) return '/images/exhibition-coffee.jpg';
+  if (cat.includes('أغذية') || cat.includes('قهوة') || cat.includes('مشروبات')) return '/images/exhibition-coffee.jpg';
+  if (cat.includes('تراث')) return '/images/exhibition-kleija.jpg';
+  if (cat.includes('عقار')) return '/images/exhibition-real-estate.jpg';
+  if (cat.includes('تقنية')) return '/images/exhibition-tech.jpg';
+  if (cat.includes('ثقافة') || cat.includes('كتب')) return '/images/exhibition-book.jpg';
   
   if (index === 0) return '/images/exhibition-tech.jpg';
   if (index === 1) return '/images/exhibition-kleija.jpg';
