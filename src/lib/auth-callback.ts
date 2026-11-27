@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import type { EmailOtpType } from '@supabase/supabase-js'
+import { ensureOrganizerOrganization } from '@/lib/organizer-provisioning'
 
 /**
  * Universal handler for Supabase Auth confirmation & callback routes:
@@ -129,6 +130,11 @@ async function resolveUserDestination(
   }
 
   if (user.user_metadata?.account_type === 'organizer') {
+    try {
+      await ensureOrganizerOrganization(supabase, user)
+    } catch (e) {
+      console.warn('Notice ensuring organizer organization on confirmation:', e)
+    }
     return '/dashboard/organizer'
   }
 
@@ -139,6 +145,11 @@ async function resolveUserDestination(
     .maybeSingle()
 
   if (profile?.account_type === 'organizer') {
+    try {
+      await ensureOrganizerOrganization(supabase, user)
+    } catch (e) {
+      console.warn('Notice ensuring organizer organization on confirmation:', e)
+    }
     return '/dashboard/organizer'
   }
 

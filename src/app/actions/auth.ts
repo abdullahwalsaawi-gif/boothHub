@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { formatSaudiPhoneNumber } from '@/lib/utils'
 import { getAuthRedirectUrl } from '@/lib/site-url'
+import { ensureOrganizerOrganization } from '@/lib/organizer-provisioning'
 
 export type AuthActionResult = {
   success: boolean
@@ -187,27 +188,18 @@ export async function verifySignUpPhoneOtp(data: {
       account_type: accountType || 'exhibitor',
     })
 
-    if (accountType === 'organizer' && organizationName) {
+    if (accountType === 'organizer') {
       try {
-        const { data: org } = await supabase
-          .from('organizations')
-          .insert({
-            name: organizationName.trim(),
+        await ensureOrganizerOrganization(supabase, {
+          id: authData.user.id,
+          phone: formattedPhone,
+          user_metadata: {
+            organization_name: organizationName?.trim() || fullName.trim(),
             phone: formattedPhone,
-            contact_email: `${formattedPhone.replace('+', '')}@boothhub.sa`,
-          })
-          .select()
-          .single()
-
-        if (org) {
-          await supabase.from('organization_members').insert({
-            organization_id: org.id,
-            user_id: authData.user.id,
-            role: 'owner',
-          })
-        }
+          }
+        })
       } catch (orgErr) {
-        console.error('Error creating organization during phone signup:', orgErr)
+        console.error('Error ensuring organization during phone signup:', orgErr)
       }
     }
   }
@@ -374,10 +366,13 @@ export async function signIn(formData: FormData): Promise<AuthActionResult> {
       .eq('id', data.user.id)
       .single()
 
-    if (profile?.account_type === 'organizer') {
+    if (profile?.account_type === 'organizer' || data.user.user_metadata?.account_type === 'organizer') {
       redirectUrl = '/dashboard/organizer'
-    } else if (data.user.user_metadata?.account_type === 'organizer') {
-      redirectUrl = '/dashboard/organizer'
+      try {
+        await ensureOrganizerOrganization(supabase, data.user)
+      } catch (orgErr) {
+        console.warn('Notice ensuring organization during signIn:', orgErr)
+      }
     }
   }
 

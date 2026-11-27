@@ -7,6 +7,7 @@ import { writeFile, mkdir } from 'fs/promises'
 import path from 'path'
 import { getDeletedExhibitionIds, addDeletedExhibitionId, isExhibitionDeleted } from '@/lib/deleted-exhibitions'
 import { resolveExhibitionHasFloorplan } from '@/lib/exhibition-plan-mode'
+import { ensureOrganizerOrganization } from '@/lib/organizer-provisioning'
 
 export type Exhibition = {
   id: string
@@ -355,79 +356,15 @@ export async function createExhibition(formData: FormData) {
       return { success: false, error: 'يجب تسجيل الدخول كمنظم أولاً' }
     }
 
-    // 1. Resolve user organization ID
-    let organizationId: string | null = null
-
-    // Check existing organization membership
-    const { data: member } = await supabase
-      .from('organization_members')
-      .select('organization_id')
-      .eq('user_id', user.id)
-      .maybeSingle()
-
-    if (member?.organization_id) {
-      organizationId = member.organization_id
-    }
-
-    // Check if an organization with user's email exists
-    if (!organizationId && user.email) {
-      const { data: existingOrg } = await supabase
-        .from('organizations')
-        .select('id')
-        .eq('contact_email', user.email)
-        .maybeSingle()
-
-      if (existingOrg?.id) {
-        organizationId = existingOrg.id
+    // 1. Resolve user organization ID securely and idempotently
+    const provisionRes = await ensureOrganizerOrganization(supabase, user)
+    if (!provisionRes.success || !provisionRes.organizationId) {
+      return { 
+        success: false, 
+        error: provisionRes.error || 'تعذر تحديد المنظمة الخاصة بحسابك المنظم. يرجى التأكد من بيانات المنظمة والمحاولة مجدداً.' 
       }
     }
-
-    // If still no organization, create one or link to default
-    if (!organizationId) {
-      const orgName = (user.user_metadata?.organization_name as string)?.trim() || 
-                      (user.user_metadata?.full_name as string)?.trim() || 
-                      'جهة تنظيم المعارض'
-      
-      const { data: newOrg } = await supabase
-        .from('organizations')
-        .insert({
-          name: orgName,
-          contact_email: user.email || '',
-          phone: user.user_metadata?.phone || ''
-        })
-        .select('id')
-        .maybeSingle()
-
-      if (newOrg?.id) {
-        organizationId = newOrg.id
-      } else {
-        // Fallback to first available organization in table
-        const { data: fallbackOrg } = await supabase
-          .from('organizations')
-          .select('id')
-          .limit(1)
-          .maybeSingle()
-
-        if (fallbackOrg?.id) {
-          organizationId = fallbackOrg.id
-        }
-      }
-    }
-
-    // Ensure user is recorded in organization_members to satisfy RLS is_organization_admin check
-    if (organizationId) {
-      try {
-        await supabase
-          .from('organization_members')
-          .upsert({
-            organization_id: organizationId,
-            user_id: user.id,
-            role: 'owner'
-          }, { onConflict: 'organization_id,user_id' })
-      } catch (memErr) {
-        console.warn('Organization members upsert notice:', memErr)
-      }
-    }
+    const organizationId = provisionRes.organizationId
 
     const title = (formData.get('title') as string)?.trim()
     const description = (formData.get('description') as string)?.trim()
@@ -568,6 +505,9 @@ export async function getOrganizerExhibitions(): Promise<Exhibition[]> {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return []
 
+    // Ensure the organizer has their dedicated organization provisioned
+    await ensureOrganizerOrganization(supabase, user)
+
     // Fetch user's organization IDs
     const { data: members } = await supabase
       .from('organization_members')
@@ -592,20 +532,21 @@ export async function getOrganizerExhibitions(): Promise<Exhibition[]> {
       }
     }
 
-    let query = supabase
+    // Strict isolation: If the user has no associated organizations, they have NO exhibitions to view
+    if (orgIds.length === 0) {
+      return []
+    }
+
+    const { data, error } = await supabase
       .from('exhibitions')
       .select(`
         *,
         organizations (name),
         booths (id, operational_status)
       `)
+      .in('organization_id', orgIds)
       .neq('status', 'cancelled')
-
-    if (orgIds.length > 0) {
-      query = query.or(`organization_id.in.(${orgIds.join(',')}),id.eq.db07f0eb-c002-4ac9-8785-85d4b0df5246`)
-    }
-
-    const { data, error } = await query.order('created_at', { ascending: false })
+      .order('created_at', { ascending: false })
 
     if (error || !data) {
       console.error('Error in getOrganizerExhibitions query:', error)
