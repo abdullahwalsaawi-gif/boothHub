@@ -3,8 +3,6 @@
 import { createClient, createAdminClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { isUserExhibitionManager } from '@/app/actions/bookings'
-import { writeFile, mkdir } from 'fs/promises'
-import path from 'path'
 import { getDeletedExhibitionIds, addDeletedExhibitionId, isExhibitionDeleted } from '@/lib/deleted-exhibitions'
 import { resolveExhibitionHasFloorplan } from '@/lib/exhibition-plan-mode'
 import { ensureOrganizerOrganization } from '@/lib/organizer-provisioning'
@@ -382,10 +380,11 @@ export async function createExhibition(formData: FormData) {
     let coverImageUrl = (formData.get('cover_image_url') as string)?.trim() || ''
     const coverImageFile = formData.get('cover_image') as File | null
     if (coverImageFile && typeof coverImageFile === 'object' && coverImageFile.size > 0) {
-      const uploadRes = await saveExhibitionCoverFile(coverImageFile)
-      if (uploadRes.success && uploadRes.url) {
-        coverImageUrl = uploadRes.url
+      const uploadRes = await saveExhibitionCoverFile(coverImageFile, supabase, user.id)
+      if (!uploadRes.success || !uploadRes.url) {
+        return { success: false, error: uploadRes.error || 'فشل رفع صورة المعرض إلى مساحة التخزين' }
       }
+      coverImageUrl = uploadRes.url
     }
 
     // Insert exhibition using the real columns present in Supabase exhibitions table
@@ -441,8 +440,12 @@ export async function createExhibition(formData: FormData) {
   }
 }
 
-// Helper to save image file locally to public/uploads/exhibitions
-async function saveExhibitionCoverFile(file: File): Promise<{ success: boolean; url?: string; error?: string }> {
+// Helper to save exhibition cover image to Supabase Storage bucket 'exhibitions'
+async function saveExhibitionCoverFile(
+  file: File,
+  client?: any,
+  userId?: string
+): Promise<{ success: boolean; url?: string; error?: string }> {
   try {
     const validMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg']
     if (!validMimes.includes(file.type)) {
@@ -451,37 +454,57 @@ async function saveExhibitionCoverFile(file: File): Promise<{ success: boolean; 
 
     const maxSize = 5 * 1024 * 1024 // 5MB
     if (file.size > maxSize) {
-      return { success: false, error: 'حجم الصورة يتجاوز الحد المسموح (الحد الأقصى 5 ميجابايت)' }
+      return { success: false, error: 'حجم الصورة يتجاوز الحد المسموح به (الحد الأقصى 5 ميجابايت)' }
     }
 
     const bytes = await file.arrayBuffer()
     const buffer = Buffer.from(bytes)
 
-    const uploadsDir = path.join(process.cwd(), 'public', 'uploads', 'exhibitions')
-    await mkdir(uploadsDir, { recursive: true })
+    const rawExt = file.name.split('.').pop()?.toLowerCase() || 'jpg'
+    const ext = ['jpeg', 'png', 'webp', 'jpg'].includes(rawExt) ? rawExt : 'jpg'
 
-    const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
-    const fileName = `cover_${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${ext}`
-    const filePath = path.join(uploadsDir, fileName)
+    const supabase = client || await createClient()
 
-    await writeFile(filePath, buffer)
-    const publicUrl = `/uploads/exhibitions/${fileName}`
-
-    // Also attempt Supabase Storage if bucket exists (non-blocking fallback)
-    try {
-      const supabase = await createClient()
-      await supabase.storage.from('exhibitions').upload(fileName, buffer, {
-        contentType: file.type,
-        upsert: true
-      })
-    } catch {
-      // Supabase storage bucket may not exist, local upload is primary
+    let finalUserId = userId
+    if (!finalUserId) {
+      const { data: { user } } = await supabase.auth.getUser()
+      finalUserId = user?.id
     }
 
-    return { success: true, url: publicUrl }
+    if (!finalUserId) {
+      return { success: false, error: 'يجب تسجيل الدخول كمنظم لرفع صورة المعرض' }
+    }
+
+    const baseName = `cover_${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${ext}`
+    const filePath = `${finalUserId}/${baseName}`
+
+    const { error: uploadError } = await supabase.storage
+      .from('exhibitions')
+      .upload(filePath, buffer, {
+        contentType: file.type || 'image/jpeg',
+        upsert: true
+      })
+
+    if (uploadError) {
+      console.error('Supabase storage upload error:', uploadError)
+      return { 
+        success: false, 
+        error: `فشل رفع صورة المعرض إلى مساحة التخزين: ${uploadError.message || 'خطأ أثناء الرفع'}` 
+      }
+    }
+
+    const { data: urlData } = supabase.storage
+      .from('exhibitions')
+      .getPublicUrl(filePath)
+
+    if (!urlData?.publicUrl) {
+      return { success: false, error: 'تعذر استخراج رابط صورة المعرض بعد رفعها بنجاح' }
+    }
+
+    return { success: true, url: urlData.publicUrl }
   } catch (err: any) {
     console.error('Error saving exhibition cover file:', err)
-    return { success: false, error: err.message || 'فشل حفظ ملف الصورة' }
+    return { success: false, error: err.message || 'فشل حفظ ومعالجة ملف الصورة' }
   }
 }
 
@@ -612,10 +635,11 @@ export async function updateExhibition(formData: FormData): Promise<{ success: b
 
     const coverImageFile = formData.get('cover_image') as File | null
     if (coverImageFile && typeof coverImageFile === 'object' && coverImageFile.size > 0) {
-      const uploadRes = await saveExhibitionCoverFile(coverImageFile)
-      if (uploadRes.success && uploadRes.url) {
-        coverImageUrl = uploadRes.url
+      const uploadRes = await saveExhibitionCoverFile(coverImageFile, supabase, user.id)
+      if (!uploadRes.success || !uploadRes.url) {
+        return { success: false, error: uploadRes.error || 'فشل رفع صورة المعرض إلى مساحة التخزين' }
       }
+      coverImageUrl = uploadRes.url
     }
 
     if (!title || !category || !city || !venue || !startDate || !endDate) {
