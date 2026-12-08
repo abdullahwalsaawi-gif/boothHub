@@ -25,10 +25,12 @@ import { createClient } from '@/lib/supabase/client';
 export default function Floorplan({ 
   exhibitionId, 
   isOrganizer: initialIsOrganizer = false,
+  bookingClosed = false,
   hasFloorplan: explicitHasFloorplan
 }: { 
   exhibitionId: string
   isOrganizer?: boolean 
+  bookingClosed?: boolean
   hasFloorplan?: boolean
 }) {
   const [booths, setBooths] = useState<BoothData[]>([]);
@@ -391,7 +393,7 @@ export default function Floorplan({
                     <span>المخطط التفاعلي</span>
                   </span>
                   <span className="text-[10px] sm:text-xs bg-light-blue-bg text-primary px-2 py-0.5 rounded-full font-medium whitespace-nowrap shrink-0">
-                    {counts.available} متاح
+                    {bookingClosed ? 'الحجز مغلق' : `${counts.available} متاح`}
                   </span>
                 </div>
                 <div className="flex items-center gap-1 sm:gap-2 shrink-0">
@@ -555,7 +557,7 @@ export default function Floorplan({
               </span>
               <div className="flex items-center gap-1.5 shrink-0">
                 <span className="w-3.5 h-3.5 bg-green-100 border border-green-500 rounded-md inline-block"></span>
-                <span className="font-medium text-slate-700">متاح للحجز</span>
+                <span className="font-medium text-slate-700">{bookingClosed ? 'غير محجوز' : 'متاح للحجز'}</span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <span className="w-3.5 h-3.5 bg-amber-100 border border-amber-500 rounded-md inline-block"></span>
@@ -596,7 +598,7 @@ export default function Floorplan({
                             : 'bg-slate-100 text-slate-700'
                     }`}>
                       {selectedBooth.status === 'available' 
-                        ? 'متاح للحجز' 
+                        ? (bookingClosed ? 'الحجز مغلق' : 'متاح للحجز')
                         : selectedBooth.status === 'pending'
                           ? 'قيد المراجعة'
                           : selectedBooth.status === 'booked'
@@ -626,7 +628,7 @@ export default function Floorplan({
                               : 'text-slate-500'
                       }`}>
                         {selectedBooth.status === 'available' 
-                          ? 'متاح للحجز الفوري' 
+                          ? (bookingClosed ? 'الحجز مغلق' : 'متاح للحجز')
                           : selectedBooth.status === 'pending'
                             ? 'طلب حجز قيد مراجعة المنظم'
                             : selectedBooth.status === 'booked'
@@ -672,6 +674,10 @@ export default function Floorplan({
                         <span>إدارة المعرض والبوثات</span>
                       </Link>
                     </div>
+                  ) : selectedBooth.status === 'available' && bookingClosed ? (
+                    <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 text-center text-xs font-semibold">
+                      انتهى وقت الحجز لأن المعرض بدأ
+                    </div>
                   ) : selectedBooth.status === 'available' ? (
                     <button 
                       onClick={() => handleStartBooking(selectedBooth)}
@@ -702,7 +708,7 @@ export default function Floorplan({
                   <p className="text-xs text-foreground mb-4">
                     {isOrganizer 
                       ? 'انقر على أي بوث لاستعراض تفاصيله وأبعاده وتجهيزاته وسعره.'
-                      : 'انقر على أي بوث أخضر لعرض سعره ومساحته وتجهيزاته وبدء الحجز.'}
+                      : (bookingClosed ? 'انقر على أي بوث لعرض سعره ومساحته وتجهيزاته.' : 'انقر على أي بوث أخضر لعرض سعره ومساحته وتجهيزاته وبدء الحجز.')}
                   </p>
                   {isOrganizer && (
                     <Link
@@ -756,7 +762,7 @@ export default function Floorplan({
                             : 'bg-slate-100 text-slate-700 border border-slate-200'
                     }`}>
                       {selectedBooth.status === 'available' 
-                        ? 'متاح للحجز' 
+                        ? (bookingClosed ? 'الحجز مغلق' : 'متاح للحجز')
                         : selectedBooth.status === 'pending'
                           ? 'قيد المراجعة'
                           : selectedBooth.status === 'booked'
@@ -811,6 +817,10 @@ export default function Floorplan({
                       <Settings2 size={16} />
                       <span>إدارة المعرض والبوثات</span>
                     </Link>
+                  ) : selectedBooth.status === 'available' && bookingClosed ? (
+                    <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 text-center text-xs font-semibold">
+                      انتهى وقت الحجز لأن المعرض بدأ
+                    </div>
                   ) : selectedBooth.status === 'available' ? (
                     <button 
                       onClick={() => {
@@ -869,7 +879,7 @@ export default function Floorplan({
                 }`}
               >
                 <span className="w-2 h-2 rounded-full bg-green-500"></span>
-                <span>متاح للحجز ({counts.available})</span>
+                <span>{bookingClosed ? 'غير محجوز' : 'متاح للحجز'} ({counts.available})</span>
               </button>
 
               <button
@@ -975,7 +985,7 @@ export default function Floorplan({
                                 : 'bg-slate-100 text-slate-700 border border-slate-200'
                         }`}>
                           {booth.status === 'available' 
-                            ? 'متاح للحجز' 
+                            ? (bookingClosed ? 'الحجز مغلق' : 'متاح للحجز')
                             : booth.status === 'pending'
                               ? 'قيد المراجعة'
                               : booth.status === 'booked'
@@ -1020,7 +1030,11 @@ export default function Floorplan({
                         <div className="p-2.5 bg-blue-50/70 border border-blue-100 text-[#0868E9] rounded-xl text-center text-xs font-semibold">
                           معرض تحت إدارتك
                         </div>
-                      ) : booth.status === 'available' ? (
+                      ) : booth.status === 'available' && bookingClosed ? (
+                    <div className="p-2.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 text-center text-xs font-semibold">
+                      انتهى وقت الحجز لأن المعرض بدأ
+                    </div>
+                  ) : booth.status === 'available' ? (
                         <button
                           onClick={() => handleStartBooking(booth)}
                           className="w-full py-3 bg-primary hover:bg-primary/90 text-white font-bold rounded-xl text-xs transition-all shadow-md shadow-primary/20"
@@ -1170,7 +1184,7 @@ export default function Floorplan({
                     className="w-full py-3.5 bg-primary text-white rounded-xl font-bold hover:bg-primary/90 transition-colors shadow-lg shadow-primary/20 flex items-center justify-center gap-2 text-sm disabled:opacity-50"
                   >
                     {bookingLoading && <Loader2 size={16} className="animate-spin" />}
-                    <span>{bookingLoading ? 'جاري تأكيد الحجز...' : 'تأكيد إرسال طلب الحجز'}</span>
+                    <span>{bookingLoading ? 'جاري إرسال الطلب...' : 'تأكيد إرسال طلب الحجز'}</span>
                   </button>
                 </form>
               </div>

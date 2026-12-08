@@ -65,7 +65,7 @@ export default async function Home() {
                   <span className="text-2xl font-bold">4</span>
                 </div>
                 <h3 className="font-bold text-lg text-primary-dark mb-2">أكمل الحجز</h3>
-                <p className="text-sm text-foreground">سجل بياناتك واستلم التأكيد الفوري ورقم الحجز المرجعي.</p>
+                <p className="text-sm text-foreground">أرسل طلبك واستلم رقمه المرجعي فوراً، ثم يؤكده المنظم.</p>
               </div>
             </div>
           </div>
@@ -82,7 +82,7 @@ export default async function Home() {
                   </div>
                   <h2 className="text-2xl font-bold text-primary-dark mb-4">اعثر على المساحة المناسبة لعلامتك التجارية</h2>
                   <p className="text-foreground mb-8">
-                    استكشف المعارض، قارن البوثات، اختر الموقع المناسب من المخطط التفاعلي، وتابع حجوزاتك وفواتيرك بسهولة.
+                    استكشف المعارض، قارن البوثات، اختر الموقع المناسب من المخطط التفاعلي، وتابع حالة حجوزاتك بسهولة.
                   </p>
                   <Link href="/register?type=exhibitor" className="inline-flex px-6 py-3 bg-primary text-white font-medium rounded-xl hover:bg-primary/90 transition-colors">
                     ابدأ الحجز الآن
@@ -143,7 +143,7 @@ export default async function Home() {
                 </div>
                 <div>
                   <h3 className="font-bold text-lg text-primary-dark mb-2">تجربة حجز رقمية سلسة</h3>
-                  <p className="text-sm text-foreground leading-relaxed">مسار حجز واضح يبدأ من اختيار البوث وينتهي بتأكيد الحجز الذري دون ازدواجية.</p>
+                  <p className="text-sm text-foreground leading-relaxed">مسار حجز واضح يبدأ من اختيار البوث وينتهي بتأكيد المنظم، دون حجز مزدوج للبوث نفسه.</p>
                 </div>
               </div>
 

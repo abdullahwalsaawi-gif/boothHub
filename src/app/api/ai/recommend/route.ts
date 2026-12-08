@@ -1,11 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { limitAiRequests, MAX_AI_INPUT_LENGTH } from '@/lib/rate-limit'
 import { recommendBoothsAI } from '@/lib/gemini'
 import { getLiveActiveExhibitionsForAI } from '@/app/actions/exhibitions'
 import { getExhibitionBooths } from '@/app/actions/bookings'
 
 export async function POST(req: NextRequest) {
+  const limited = limitAiRequests(req)
+  if (limited) return limited
+
   try {
-    const { activityType, city, budget, space } = await req.json()
+    const body = await req.json()
+    if (JSON.stringify(body).length > MAX_AI_INPUT_LENGTH) {
+      return NextResponse.json({ error: 'النص طويل جداً، يرجى اختصاره.', text: 'النص طويل جداً، يرجى اختصاره.' }, { status: 400 })
+    }
+    const { activityType, city, budget, space } = body
     const exhibitions = await getLiveActiveExhibitionsForAI()
     let booths: any[] = []
     if (exhibitions.length > 0) {
