@@ -5,6 +5,7 @@ import { isBookingClosed } from '@/lib/exhibition-dates'
 import { revalidatePath } from 'next/cache'
 import { isExhibitionDeleted, getDeletedExhibitionIds } from '@/lib/deleted-exhibitions'
 import { resolveExhibitionHasFloorplan } from '@/lib/exhibition-plan-mode'
+import { getBoothLayout } from '@/lib/public-data'
 
 export type BoothData = {
   id: string
@@ -78,30 +79,23 @@ export async function getExhibitionBooths(exhibitionId: string): Promise<BoothDa
     const adminClient = createAdminClient()
     const queryClient = adminClient || supabase
 
-    // Fetch exhibition plan if available
-    const { data: plan } = await queryClient
-      .from('exhibition_plans')
-      .select('width, height, plan_file_url, title')
-      .eq('exhibition_id', exhibitionId)
-      .maybeSingle()
-
-    // Fetch booths
-    const { data: booths, error: boothError } = await queryClient
-      .from('booths')
-      .select('*')
-      .eq('exhibition_id', exhibitionId)
+    // The layout comes from the shared cache; booking status is always read live, in parallel
+    const [layout, { data: bookings }] = await Promise.all([
+      getBoothLayout(exhibitionId),
+      queryClient
+        .from('bookings')
+        .select('booth_id, status')
+        .eq('exhibition_id', exhibitionId)
+        .in('status', ['pending', 'confirmed']),
+    ])
+    const plan = layout.plan
+    const booths = layout.booths
+    const boothError = null
 
     const hasFloorplan = await resolveExhibitionHasFloorplan(exhibitionId, plan, booths)
 
     const hallWidth = plan?.width ? Number(plan.width) : (hasFloorplan ? 40 : undefined)
     const hallHeight = plan?.height ? Number(plan.height) : (hasFloorplan ? 30 : undefined)
-
-    // Fetch active bookings for this exhibition to dynamically compute availability
-    const { data: bookings } = await queryClient
-      .from('bookings')
-      .select('booth_id, status')
-      .eq('exhibition_id', exhibitionId)
-      .in('status', ['pending', 'confirmed'])
 
     // Prioritize confirmed over pending if a booth has multiple records
     const bookingStatusByBoothId = new Map<string, 'pending' | 'confirmed'>()

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { revalidateTag } from 'next/cache'
+import { PUBLIC_EXHIBITIONS_TAG } from '@/lib/public-data'
 
 async function getUserOrgIds(supabase: any, user: any): Promise<string[]> {
   const { data: members } = await supabase
@@ -151,6 +153,7 @@ export async function POST(req: NextRequest) {
     ]
     await supabase.from('booths').insert(defaultBooths)
 
+    revalidateTag(PUBLIC_EXHIBITIONS_TAG, { expire: 0 })
     return NextResponse.json({ success: true, exhibition }, { status: 201 })
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'خطأ في الخادم' }, { status: 500 })
@@ -212,6 +215,7 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: updateError.message }, { status: 500 })
     }
 
+    revalidateTag(PUBLIC_EXHIBITIONS_TAG, { expire: 0 })
     return NextResponse.json({ success: true, exhibition: updated })
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'خطأ في الخادم' }, { status: 500 })
@@ -261,6 +265,7 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: deleteError.message }, { status: 500 })
     }
 
+    revalidateTag(PUBLIC_EXHIBITIONS_TAG, { expire: 0 })
     return NextResponse.json({ success: true, message: 'تم حذف المعرض بنجاح' })
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'خطأ في الخادم' }, { status: 500 })

@@ -5,11 +5,17 @@ import Footer from '@/components/Footer';
 import Floorplan from '@/components/Floorplan';
 import { MapPin, Calendar, Clock, Info, CheckCircle2, ArrowLeft } from 'lucide-react';
 import { getExhibitionById } from '@/app/actions/exhibitions';
-import { isUserExhibitionManager } from '@/app/actions/bookings';
-import { createClient } from '@/lib/supabase/server';
 import { getExhibitionImage } from '@/lib/utils';
 import { isBookingClosed } from '@/lib/exhibition-dates';
 import { notFound } from 'next/navigation';
+
+// Rebuilt at most once a minute, and at once when the organizer saves changes
+export const revalidate = 60;
+
+// No exhibition is built ahead of time; each one is built on its first visit, then cached
+export async function generateStaticParams() {
+  return [];
+}
 
 export default async function ExhibitionDetails({
   params,
@@ -17,15 +23,15 @@ export default async function ExhibitionDetails({
   params: Promise<{ id: string }>
 }) {
   const { id } = await params;
-  const exhibition = await getExhibitionById(id);
+  const exhibition = await getExhibitionById(id, { publicOnly: true });
 
   if (!exhibition) {
     notFound();
   }
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  const isOrganizer = user ? await isUserExhibitionManager(user.id, user.email, exhibition.id) : false;
+  // The page is the same for every visitor and cached; the booth panel checks on the
+  // visitor's own device whether they manage this exhibition.
+  const isOrganizer = false;
 
   const imageSrc = getExhibitionImage(exhibition);
   const bookingClosed = isBookingClosed(exhibition);

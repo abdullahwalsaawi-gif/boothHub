@@ -6,6 +6,8 @@ import { isUserExhibitionManager } from '@/app/actions/bookings'
 import { getDeletedExhibitionIds, addDeletedExhibitionId, isExhibitionDeleted } from '@/lib/deleted-exhibitions'
 import { resolveExhibitionHasFloorplan } from '@/lib/exhibition-plan-mode'
 import { ensureOrganizerOrganization } from '@/lib/organizer-provisioning'
+import { getBoothLayout, getPublishedExhibitionRow, getPublishedExhibitionRows } from '@/lib/public-data'
+import { refreshPublicExhibitions } from '@/lib/refresh-public-data'
 import { hasExhibitionEnded, isBookingClosed } from '@/lib/exhibition-dates'
 
 export type Exhibition = {
@@ -93,47 +95,18 @@ export async function getExhibitions(filters?: {
   status?: string
 }): Promise<Exhibition[]> {
   try {
-    const supabase = await createClient()
-    let query = supabase
-      .from('exhibitions')
-      .select(`
-        *,
-        organizations (name),
-        booths (id, operational_status)
-      `)
-      .eq('status', filters?.status || 'published')
-
-    if (filters?.city && filters.city !== 'الكل' && filters.city !== 'المدينة') {
-      const c = filters.city.trim()
-      if (c === 'القصيم' || c === 'بريدة') {
-        query = query.or(`city.eq.القصيم,city.eq.بريدة,city.ilike.%القصيم%,city.ilike.%بريدة%,venue.ilike.%بريدة%,venue.ilike.%القصيم%`)
-      } else {
-        query = query.or(`city.eq.${c},city.ilike.%${c}%,venue.ilike.%${c}%`)
-      }
+    // Shared by every visitor and cached for a minute (see src/lib/public-data.ts)
+    let data: any[] | null = null
+    let error: unknown = null
+    try {
+      data = await getPublishedExhibitionRows({
+        city: filters?.city,
+        category: filters?.category,
+        search: filters?.search,
+      })
+    } catch (err) {
+      error = err
     }
-
-    if (filters?.category && filters.category !== 'الكل' && filters.category !== 'النوع') {
-      const catFilter = filters.category.trim()
-      if (catFilter === 'ثقافة وكتب' || catFilter === 'ثقافة') {
-        query = query.or('category.eq.ثقافة وكتب,category.eq.ثقافة,category.ilike.%ثقافة%')
-      } else if (catFilter === 'قهوة ومشروبات' || catFilter === 'قهوة') {
-        query = query.or('category.eq.قهوة ومشروبات,category.eq.قهوة,category.ilike.%قهوة%')
-      } else if (catFilter === 'عطور وتجميل' || catFilter === 'عطور') {
-        query = query.or('category.eq.عطور وتجميل,category.eq.عطور,category.ilike.%عطور%')
-      } else if (catFilter === 'أزياء وملابس' || catFilter === 'ملابس' || catFilter === 'أزياء') {
-        query = query.or('category.eq.أزياء وملابس,category.eq.أزياء,category.eq.ملابس,category.ilike.%أزياء%,category.ilike.%ملابس%')
-      } else if (catFilter === 'تراث وثقافة' || catFilter === 'تراث') {
-        query = query.or('category.eq.تراث وثقافة,category.eq.تراث,category.ilike.%تراث%')
-      } else {
-        query = query.eq('category', catFilter)
-      }
-    }
-
-    if (filters?.search) {
-      query = query.ilike('title', `%${filters.search}%`)
-    }
-
-    const { data, error } = await query.order('start_date', { ascending: true })
     const deletedIds = await getDeletedExhibitionIds()
 
     if (error || !data || data.length === 0) {
@@ -270,23 +243,41 @@ export async function getLiveActiveExhibitionsForAI(): Promise<Exhibition[]> {
   }
 }
 
-export async function getExhibitionById(id: string): Promise<Exhibition | null> {
+/**
+ * publicOnly: read published data only, never the visitor's session. Cached pages must pass it,
+ * so a page rendered for an organizer (who can see a hidden exhibition) is never cached for others.
+ */
+export async function getExhibitionById(
+  id: string,
+  options: { publicOnly?: boolean } = {}
+): Promise<Exhibition | null> {
   try {
     if (await isExhibitionDeleted(id)) {
       return null
     }
 
-    const supabase = await createClient()
-    const { data, error } = await supabase
-      .from('exhibitions')
-      .select(`
-        *,
-        organizations (name)
-      `)
-      .eq('id', id)
-      .single()
+    // Public data comes from the shared cache; the exhibition row and its layout load together
+    const [publicRow, layout] = await Promise.all([
+      getPublishedExhibitionRow(id).catch(() => null),
+      getBoothLayout(id).catch(() => null),
+    ])
 
-    if (error || !data || data.status === 'cancelled') {
+    let data = publicRow
+    if (!data && !options.publicOnly) {
+      // Not published (hidden or draft): only its organizer can see it, through their own session
+      const supabase = await createClient()
+      const { data: ownRow } = await supabase
+        .from('exhibitions')
+        .select(`
+          *,
+          organizations (name)
+        `)
+        .eq('id', id)
+        .maybeSingle()
+      data = ownRow
+    }
+
+    if (!data || data.status === 'cancelled') {
       // Check fallback by ID or numeric index for backwards compatibility
       const found = FALLBACK_EXHIBITIONS.find(ex => ex.id === id || id === '1' && ex.id === FALLBACK_EXHIBITIONS[0].id)
       if (found && !(await isExhibitionDeleted(found.id))) {
@@ -297,20 +288,8 @@ export async function getExhibitionById(id: string): Promise<Exhibition | null> 
 
     const isKleija = data.id === 'e0e920b6-b195-4e6d-ad6d-16dbf4d9af43' || data.title?.includes('كليجا')
     
-    // Check if exhibition has a floorplan
-    const adminClient = createAdminClient()
-    const queryClient = adminClient || supabase
-    const { data: planRecord } = await queryClient
-      .from('exhibition_plans')
-      .select('plan_file_url, width, height')
-      .eq('exhibition_id', id)
-      .maybeSingle()
-
-    const { data: boothRecords } = await queryClient
-      .from('booths')
-      .select('position_x, position_y, plan_id')
-      .eq('exhibition_id', id)
-
+    const planRecord = layout?.plan ?? null
+    const boothRecords = layout?.booths ?? null
     const hasFloorplan = await resolveExhibitionHasFloorplan(id, planRecord, boothRecords)
 
     let coverImage = data.cover_image_url
@@ -426,6 +405,7 @@ export async function createExhibition(formData: FormData) {
       }
     }
 
+    refreshPublicExhibitions()
     revalidatePath('/explore')
     revalidatePath('/dashboard/organizer')
 
@@ -666,6 +646,7 @@ export async function updateExhibition(formData: FormData): Promise<{ success: b
       return { success: false, error: error.message || 'فشل تحديث بيانات المعرض' }
     }
 
+    refreshPublicExhibitions()
     revalidatePath('/explore')
     revalidatePath(`/explore/${id}`)
     revalidatePath('/dashboard/organizer')
@@ -733,6 +714,7 @@ export async function toggleExhibitionVisibility(
       return { success: false, error: error.message || 'فشل تحديث حالة ظهور المعرض' }
     }
 
+    refreshPublicExhibitions()
     revalidatePath('/explore')
     revalidatePath(`/explore/${id}`)
     revalidatePath('/dashboard/organizer')
@@ -857,6 +839,7 @@ export async function deleteExhibition(id: string): Promise<{ success: boolean; 
     }
 
     // 7. Revalidate all relevant pages across organizer and exhibitor views
+    refreshPublicExhibitions()
     revalidatePath('/explore')
     revalidatePath(`/explore/${id}`)
     revalidatePath('/dashboard/organizer')

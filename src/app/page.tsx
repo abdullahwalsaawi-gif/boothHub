@@ -7,7 +7,8 @@ import CTASection from "@/components/CTASection";
 import { ArrowLeft, Calendar, MapPin, Store, LayoutDashboard, MousePointerClick, BarChart3, Sparkles } from "lucide-react";
 import { getExhibitions } from "@/app/actions/exhibitions";
 
-export const dynamic = 'force-dynamic';
+// Rebuilt at most once a minute, and at once when an organizer saves changes
+export const revalidate = 60;
 
 export default async function Home() {
   const exhibitions = await getExhibitions();
