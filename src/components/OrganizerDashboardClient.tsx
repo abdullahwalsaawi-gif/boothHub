@@ -214,7 +214,7 @@ export default function OrganizerDashboardClient({
       const res = await updateBookingStatus(bookingId, status);
       if (res.success) {
         // Update local state smoothly
-        setBookings(prev => prev.map(b => b.id === bookingId ? { ...b, status, payment_status: status === 'confirmed' ? 'paid' : 'unpaid' } : b));
+        setBookings(prev => prev.map(b => b.id === bookingId ? { ...b, status } : b));
         
         // Update booth state if confirming or rejecting
         setBooths(prev => prev.map(booth => {
@@ -229,7 +229,7 @@ export default function OrganizerDashboardClient({
         }));
 
         if (selectedBooking && selectedBooking.id === bookingId) {
-          setSelectedBooking(prev => prev ? { ...prev, status, payment_status: status === 'confirmed' ? 'paid' : 'unpaid' } : null);
+          setSelectedBooking(prev => prev ? { ...prev, status } : null);
         }
 
         setActionMessage({
@@ -1574,7 +1574,7 @@ export default function OrganizerDashboardClient({
                               <span className={`text-[11px] font-medium ${
                                 b.payment_status === 'paid' ? 'text-green-600' : 'text-slate-400'
                               }`}>
-                                {b.payment_status === 'paid' ? 'مدفوع' : 'في انتظار السداد'}
+                                {b.payment_status === 'paid' ? 'مدفوع' : 'غير مسجّل'}
                               </span>
                             </td>
                             <td className="p-4 text-center">
@@ -1696,7 +1696,7 @@ export default function OrganizerDashboardClient({
             <div className="space-y-8">
               <div>
                 <h2 className="text-xl font-bold text-[#102E70]">التقارير والإحصائيات التفاعلية</h2>
-                <p className="text-xs text-slate-400">تحليل فوري لمعدلات إشغال الصالات والإيرادات المحققة</p>
+                <p className="text-xs text-slate-400">تحليل فوري لمعدلات إشغال الصالات وقيمة الحجوزات</p>
               </div>
 
               {/* Analytics Breakdown Grid */}
@@ -1761,11 +1761,11 @@ export default function OrganizerDashboardClient({
                 <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-xs flex flex-col justify-between">
                   <div>
                     <h3 className="font-bold text-base text-[#102E70] mb-1">المؤشرات المالية للحجوزات</h3>
-                    <p className="text-xs text-slate-400 mb-6">تفصيل الإيرادات المحققة فعلياً والقيمة قيد المعالجة</p>
+                    <p className="text-xs text-slate-400 mb-6">قيمة الحجوزات المؤكدة وقيد المراجعة، ولا تعني مبالغ محصّلة</p>
 
                     <div className="grid grid-cols-2 gap-4 mb-6">
                       <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-100">
-                        <span className="text-xs text-emerald-800 font-bold block mb-1">الإيرادات المؤكدة</span>
+                        <span className="text-xs text-emerald-800 font-bold block mb-1">قيمة الحجوزات المؤكدة</span>
                         <p className="text-2xl font-extrabold text-emerald-700">
                           {confirmedRevenue.toLocaleString()} <span className="text-xs font-normal">ريال</span>
                         </p>
@@ -2048,8 +2048,8 @@ export default function OrganizerDashboardClient({
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">حالة السداد:</span>
-                  <span className="font-bold text-emerald-600">
-                    {selectedBooking.payment_status === 'paid' ? 'مدفوع' : 'في انتظار السداد'}
+                  <span className={`font-bold ${selectedBooking.payment_status === 'paid' ? 'text-emerald-600' : 'text-slate-500'}`}>
+                    {selectedBooking.payment_status === 'paid' ? 'مدفوع' : 'غير مسجّل'}
                   </span>
                 </div>
               </div>

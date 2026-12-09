@@ -8,6 +8,7 @@ import { getExhibitionById } from '@/app/actions/exhibitions';
 import { isUserExhibitionManager } from '@/app/actions/bookings';
 import { createClient } from '@/lib/supabase/server';
 import { getExhibitionImage } from '@/lib/utils';
+import { isBookingClosed } from '@/lib/exhibition-dates';
 import { notFound } from 'next/navigation';
 
 export default async function ExhibitionDetails({
@@ -27,6 +28,7 @@ export default async function ExhibitionDetails({
   const isOrganizer = user ? await isUserExhibitionManager(user.id, user.email, exhibition.id) : false;
 
   const imageSrc = getExhibitionImage(exhibition);
+  const bookingClosed = isBookingClosed(exhibition);
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
@@ -110,12 +112,14 @@ export default async function ExhibitionDetails({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
               <div>
                 <h2 className="text-2xl font-bold text-primary-dark mb-1">
-                  {exhibition.has_floorplan === false ? 'بوثات المعرض المتاحة للحجز' : 'المخطط التفاعلي للبوثات'}
+                  {exhibition.has_floorplan === false ? 'بوثات المعرض' : 'المخطط التفاعلي للبوثات'}
                 </h2>
                 <p className="text-foreground text-sm">
-                  {exhibition.has_floorplan === false 
+                  {bookingClosed
+                    ? 'انتهى وقت الحجز لأن المعرض بدأ. يمكنك استعراض البوثات فقط.'
+                    : exhibition.has_floorplan === false 
                     ? 'استعرض قائمة البوثات المنظمة واختر البوث المناسب لإرسال طلب الحجز المباشر.' 
-                    : 'اختر البوث الأخضر المتاح لبدء الحجز المباشر.'}
+                    : 'اختر البوث الأخضر المتاح لإرسال طلب الحجز.'}
                 </p>
               </div>
               <Link href="/ai-assistant" className="text-primary text-xs font-semibold hover:underline flex items-center gap-1.5 self-start sm:self-auto">
@@ -127,6 +131,7 @@ export default async function ExhibitionDetails({
             <Floorplan 
               exhibitionId={exhibition.id} 
               isOrganizer={isOrganizer} 
+              bookingClosed={bookingClosed}
               hasFloorplan={exhibition.has_floorplan !== false} 
             />
           </div>

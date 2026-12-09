@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient, createAdminClient } from '@/lib/supabase/server'
+import { isBookingClosed } from '@/lib/exhibition-dates'
 import { revalidatePath } from 'next/cache'
 import { isExhibitionDeleted, getDeletedExhibitionIds } from '@/lib/deleted-exhibitions'
 import { resolveExhibitionHasFloorplan } from '@/lib/exhibition-plan-mode'
@@ -220,11 +221,6 @@ export async function isUserExhibitionManager(
       }
     }
 
-    // 4. Test exhibition 'j' permission override for organizer self-test deletion
-    if (exhibitionId === 'db07f0eb-c002-4ac9-8785-85d4b0df5246') {
-      return true
-    }
-
     return false
   } catch (err) {
     console.error('Error verifying exhibition manager permissions:', err)
@@ -291,7 +287,7 @@ export async function createBooking(data: {
   // 3. SERVER-SIDE CHECK: Ensure exhibition is published (not hidden or draft)
   const { data: exRecord } = await supabase
     .from('exhibitions')
-    .select('id, status, title')
+    .select('id, status, title, start_date')
     .eq('id', targetExhibitionId)
     .maybeSingle()
 
@@ -302,91 +298,43 @@ export async function createBooking(data: {
     }
   }
 
-  // Attempt to call RPC first for atomic locking
-  try {
-    const { data: rpcData, error: rpcError } = await supabase.rpc('create_booth_booking', {
-      p_booth_id: data.boothId,
-      p_exhibition_id: targetExhibitionId,
-      p_organization_name: data.organizationName || '',
-      p_contact_name: data.contactName,
-      p_contact_phone: data.contactPhone
-    })
-
-    if (!rpcError && rpcData?.success) {
-      revalidatePath(`/explore/${targetExhibitionId}`)
-      revalidatePath('/dashboard/exhibitor')
-      return { 
-        success: true, 
-        bookingReference: rpcData.booking_reference, 
-        bookingId: rpcData.booking_id 
-      }
-    }
-
-    if (rpcError) {
-      if (rpcError.message.includes('لا يمكنك حجز بوث في معرض تديره')) {
-        return {
-          success: false,
-          isOrganizer: true,
-          error: 'لا يمكنك حجز بوث في معرض تديره. يمكنك إدارة البوثات والحجوزات من لوحة تحكم المنظم.'
-        }
-      }
-      if (rpcError.message.includes('محجوز بالفعل')) {
-        return { success: false, error: 'عذراً! تم حجز هذا البوث من قبل عارض آخر' }
-      }
-    }
-  } catch (e) {
-    console.log('RPC execution fallback to direct insert')
+  if (exRecord && isBookingClosed(exRecord)) {
+    return { success: false, error: 'انتهى وقت الحجز لأن المعرض بدأ' }
   }
 
-  // Direct insert fallback
-  try {
-    // Check if booth is already booked (using admin client to bypass RLS)
-    const adminClient = createAdminClient()
-    const queryClient = adminClient || supabase
-    const { data: existingBooking } = await queryClient
-      .from('bookings')
-      .select('id, status')
-      .eq('booth_id', data.boothId)
-      .in('status', ['pending', 'confirmed'])
-      .maybeSingle()
+  // The RPC is the only way to create a booking: direct inserts are revoked in migration 010.
+  // It locks the booth row and takes the price and status from the database.
+  const { data: rpcData, error: rpcError } = await supabase.rpc('create_booth_booking', {
+    p_booth_id: data.boothId,
+    p_exhibition_id: targetExhibitionId,
+    p_organization_name: data.organizationName || user.user_metadata?.organization_name || '',
+    p_contact_name: data.contactName,
+    p_contact_phone: data.contactPhone
+  })
 
-    if (existingBooking) {
-      return { 
-        success: false, 
-        error: existingBooking.status === 'confirmed' 
-          ? 'عذراً! هذا البوث محجوز بالفعل' 
-          : 'عذراً! يوجد طلب حجز قيد المراجعة لهذا البوث' 
-      }
+  if (rpcError || !rpcData?.success) {
+    const message = rpcError?.message || ''
+    if (message.includes('لا يمكنك حجز بوث في معرض تديره')) {
+      return { success: false, isOrganizer: true, error: message }
     }
-
-    const reference = 'BH-' + Math.floor(100000 + Math.random() * 900000)
-
-    const { data: booking, error: insertError } = await supabase
-      .from('bookings')
-      .insert({
-        booking_reference: reference,
-        booth_id: data.boothId,
-        exhibition_id: targetExhibitionId,
-        exhibitor_id: user.id,
-        organization_name: data.organizationName || user.user_metadata?.organization_name || '',
-        contact_name: data.contactName,
-        contact_phone: data.contactPhone,
-        total_amount: boothRecord?.price || 5000,
-        currency: boothRecord?.currency || 'SAR',
-        status: 'pending'
-      })
-      .select()
-      .single()
-
-    if (insertError) {
-      return { success: false, error: insertError.message }
+    // 23505: a concurrent request won the unique_active_booth_booking index
+    if (message.includes('محجوز بالفعل') || rpcError?.code === '23505') {
+      return { success: false, error: 'عذراً! هذا البوث محجوز أو يوجد طلب حجز قيد المراجعة عليه' }
     }
+    // P0001: an Arabic message raised by the function itself, safe to show
+    if (rpcError?.code === 'P0001') {
+      return { success: false, error: message }
+    }
+    console.error('create_booth_booking failed:', rpcError)
+    return { success: false, error: 'تعذر إتمام الحجز، يرجى المحاولة مرة أخرى' }
+  }
 
-    revalidatePath(`/explore/${targetExhibitionId}`)
-    revalidatePath('/dashboard/exhibitor')
-    return { success: true, bookingReference: reference, bookingId: booking.id }
-  } catch (err: any) {
-    return { success: false, error: err.message || 'حدث خطأ أثناء إتمام الحجز' }
+  revalidatePath(`/explore/${targetExhibitionId}`)
+  revalidatePath('/dashboard/exhibitor')
+  return {
+    success: true,
+    bookingReference: rpcData.booking_reference,
+    bookingId: rpcData.booking_id
   }
 }
 
@@ -524,7 +472,8 @@ export async function getOrganizerBookings(): Promise<BookingRecord[]> {
       total_amount: Number(b.total_amount),
       currency: b.currency,
       status: b.status,
-      payment_status: b.status === 'confirmed' ? 'paid' : (b.status === 'pending' ? 'pending' : 'unpaid'),
+      // No payment is collected on the platform yet, so confirmed does not mean paid
+      payment_status: 'unpaid',
       created_at: b.created_at
     }))
   } catch (e) {
@@ -583,13 +532,15 @@ export async function updateBookingStatus(
     }
 
     // 4. Update booking status
-    const { error: updateErr } = await supabase
+    const { data: updatedRows, error: updateErr } = await supabase
       .from('bookings')
       .update({ status: newStatus, updated_at: new Date().toISOString() })
       .eq('id', bookingId)
+      .select('id')
 
-    if (updateErr) {
-      return { success: false, error: updateErr.message || 'فشل تحديث حالة الحجز' }
+    // RLS filters unauthorized rows silently, so zero updated rows is a failure too
+    if (updateErr || !updatedRows?.length) {
+      return { success: false, error: updateErr?.message || 'فشل تحديث حالة الحجز' }
     }
 
     // 5. Send notification to exhibitor

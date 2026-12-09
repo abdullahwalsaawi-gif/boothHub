@@ -6,6 +6,7 @@ import { isUserExhibitionManager } from '@/app/actions/bookings'
 import { getDeletedExhibitionIds, addDeletedExhibitionId, isExhibitionDeleted } from '@/lib/deleted-exhibitions'
 import { resolveExhibitionHasFloorplan } from '@/lib/exhibition-plan-mode'
 import { ensureOrganizerOrganization } from '@/lib/organizer-provisioning'
+import { hasExhibitionEnded, isBookingClosed } from '@/lib/exhibition-dates'
 
 export type Exhibition = {
   id: string
@@ -138,7 +139,7 @@ export async function getExhibitions(filters?: {
     if (error || !data || data.length === 0) {
       // Return filtered fallback if table is empty or not yet migrated
       return FALLBACK_EXHIBITIONS.filter(ex => {
-        if (deletedIds.has(ex.id)) return false
+        if (deletedIds.has(ex.id) || hasExhibitionEnded(ex)) return false
         if (filters?.city && filters.city !== 'الكل' && filters.city !== 'المدينة') {
           const c = filters.city.trim()
           const exCity = (ex.city || '').trim()
@@ -160,9 +161,12 @@ export async function getExhibitions(filters?: {
       })
     }
 
-    const activeData = data.filter((item: any) => 
-      !deletedIds.has(item.id) && item.status !== 'cancelled'
-    )
+    // Hide ended exhibitions, and list the ones still open for booking first
+    const activeData = data
+      .filter((item: any) =>
+        !deletedIds.has(item.id) && item.status !== 'cancelled' && !hasExhibitionEnded(item)
+      )
+      .sort((a: any, b: any) => Number(isBookingClosed(a)) - Number(isBookingClosed(b)))
 
     return activeData.map((item: any) => {
       const isKleija = item.id === 'e0e920b6-b195-4e6d-ad6d-16dbf4d9af43' || item.title?.includes('كليجا')
@@ -187,7 +191,7 @@ export async function getExhibitions(filters?: {
         city: isKleija ? 'القصيم' : item.city,
         venue: isKleija ? 'بريدة' : item.venue,
         cover_image_url: coverImage,
-        organization_name: item.organizations?.name,
+        organization_name: item.organizer_name || item.organizations?.name,
         total_booths: item.booths?.length || 0,
         available_booths: item.booths?.filter((b: any) => b.operational_status === 'operational').length || 0
       }
@@ -214,16 +218,7 @@ export async function getLiveActiveExhibitionsForAI(): Promise<Exhibition[]> {
     const { data, error } = await client
       .from('exhibitions')
       .select(`
-        id,
-        title,
-        description,
-        category,
-        city,
-        venue,
-        start_date,
-        end_date,
-        status,
-        cover_image_url,
+        *,
         organizations (name),
         booths (id, operational_status)
       `)
@@ -242,6 +237,7 @@ export async function getLiveActiveExhibitionsForAI(): Promise<Exhibition[]> {
       if (!item || !item.id) return false
       if (item.status !== 'published') return false
       if (deletedIds.has(item.id)) return false
+      if (isBookingClosed(item)) return false
       if (
         item.id.startsWith('11111111-') || 
         item.id.startsWith('22222222-') || 
@@ -264,7 +260,7 @@ export async function getLiveActiveExhibitionsForAI(): Promise<Exhibition[]> {
       end_date: item.end_date || '',
       status: item.status,
       cover_image_url: item.cover_image_url || '',
-      organization_name: item.organizations?.name || '',
+      organization_name: item.organizer_name || item.organizations?.name || '',
       total_booths: item.booths?.length || 0,
       available_booths: item.booths?.filter((b: any) => b.operational_status === 'operational').length || 0
     }))
@@ -285,7 +281,7 @@ export async function getExhibitionById(id: string): Promise<Exhibition | null> 
       .from('exhibitions')
       .select(`
         *,
-        organizations (name, contact_email, phone)
+        organizations (name)
       `)
       .eq('id', id)
       .single()
@@ -337,7 +333,7 @@ export async function getExhibitionById(id: string): Promise<Exhibition | null> 
       city: isKleija ? 'القصيم' : data.city,
       venue: isKleija ? 'بريدة' : data.venue,
       cover_image_url: coverImage,
-      organization_name: data.organizations?.name,
+      organization_name: data.organizer_name || data.organizations?.name,
       has_floorplan: hasFloorplan
     }
   } catch (err) {
@@ -595,7 +591,7 @@ export async function getOrganizerExhibitions(): Promise<Exhibition[]> {
 
     return activeData.map((item: any) => ({
       ...item,
-      organization_name: item.organizations?.name,
+      organization_name: item.organizer_name || item.organizations?.name,
       total_booths: item.booths?.length || 0,
       available_booths: item.booths?.filter((b: any) => b.operational_status === 'operational').length || 0
     }))

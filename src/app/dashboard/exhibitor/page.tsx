@@ -172,7 +172,7 @@ export default async function ExhibitorDashboard() {
                 {profile?.full_name ? `أهلاً، ${profile.full_name}` : 'مرحباً بك في لوحة تحكمك'}
               </h2>
               <p className="text-xs text-[#65789A] mt-1 font-medium">
-                تابع حجوزات بوثاتك وحالات التأكيد والمدفوعات مباشرة من هنا.
+                تابع حجوزات بوثاتك وحالات تأكيدها مباشرة من هنا.
               </p>
             </div>
             

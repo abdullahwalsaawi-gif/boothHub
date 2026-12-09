@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { limitAiRequests, MAX_AI_INPUT_LENGTH } from '@/lib/rate-limit'
 import { createClient } from '@/lib/supabase/server'
 import { generateOrganizerContentAI, askOrganizerAdvisorAI, OrganizerTaskType } from '@/lib/gemini'
 import { getOrganizerExhibitions } from '@/app/actions/exhibitions'
 import { getOrganizerBookings, getOrganizerBooths } from '@/app/actions/bookings'
 
 export async function POST(req: NextRequest) {
+  const limited = limitAiRequests(req)
+  if (limited) return limited
+
   try {
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
@@ -33,6 +37,9 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json()
+    if (JSON.stringify(body).length > MAX_AI_INPUT_LENGTH) {
+      return NextResponse.json({ error: 'النص طويل جداً، يرجى اختصاره.', text: 'النص طويل جداً، يرجى اختصاره.' }, { status: 400 })
+    }
     const { mode = 'generate', task, params = {}, question } = body
 
     // Mode 1: Interactive Organizer Advisor Chat

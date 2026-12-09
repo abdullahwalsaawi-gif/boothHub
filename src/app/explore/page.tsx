@@ -4,6 +4,7 @@ import Footer from '@/components/Footer';
 import Image from 'next/image';
 import { Search, MapPin, Calendar, Filter, ArrowLeft, Store, Sparkles, Settings, UtensilsCrossed, BookOpen, Layers, Building2, Landmark, HeartPulse, Coffee, Shirt, Tag } from 'lucide-react';
 import { getExhibitions, Exhibition } from '@/app/actions/exhibitions';
+import { isBookingClosed } from '@/lib/exhibition-dates';
 import { getExhibitionImage } from '@/lib/utils';
 import { SAUDI_REGIONS } from '@/lib/saudi-regions';
 import { EXHIBITION_CATEGORIES } from '@/lib/categories';
@@ -242,7 +243,9 @@ export default async function Explore({
               {exhibitions.map((ex, index) => {
                 const imageSrc = getExhibitionImage(ex, index);
                 const available = ex.available_booths ?? 0;
-                const isSoldOut = available === 0;
+                const bookingClosed = isBookingClosed(ex);
+                const isSoldOut = bookingClosed || available === 0;
+                const unavailableLabel = bookingClosed ? 'الحجز مغلق' : 'مكتمل الحجز';
 
                 return (
                   <div 
@@ -274,7 +277,7 @@ export default async function Explore({
                       <div className="absolute top-4 left-4 z-10">
                         {isSoldOut ? (
                           <span className="inline-flex items-center gap-1.5 bg-[#FF6257] text-white px-3.5 py-1.5 rounded-full text-xs font-bold shadow-md shadow-[#FF6257]/30">
-                            <span>مكتمل الحجز</span>
+                            <span>{unavailableLabel}</span>
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1.5 bg-[#10B981] text-white px-3.5 py-1.5 rounded-full text-xs font-bold shadow-md shadow-[#10B981]/30">
@@ -312,7 +315,7 @@ export default async function Explore({
                         <div className="flex items-center gap-2.5 text-sm text-[#71809D]">
                           <Store size={17} className="text-[#086BEE] shrink-0" />
                           <span className="font-medium">
-                            {isSoldOut ? 'مكتمل الحجز' : `${available} بوث متاح`}
+                            {isSoldOut ? unavailableLabel : `${available} بوث متاح`}
                           </span>
                         </div>
                       </div>
