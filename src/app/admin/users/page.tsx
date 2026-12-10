@@ -46,7 +46,7 @@ export default async function AdminUsers({ searchParams }: Props) {
                     <td className={`${td} font-semibold text-[#102E70]`}>{u.full_name}</td>
                     <td className={td}>
                       <p dir="ltr" className="text-right">{u.email}</p>
-                      {u.phone && <p dir="ltr" className="text-right text-xs text-slate-500">{u.phone}</p>}
+                      {/\d/.test(u.phone || '') && <p dir="ltr" className="text-right text-xs text-slate-500">{u.phone}</p>}
                     </td>
                     <td className={td}>{ACCOUNT_TYPE[u.account_type] || u.account_type}</td>
                     <td className={`${td} whitespace-nowrap text-xs`}>{formatDate(u.created_at)}</td>

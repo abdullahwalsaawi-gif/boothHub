@@ -52,7 +52,7 @@ export default async function AdminOrganizations({ searchParams }: Props) {
                     </div>
                     <p className="text-sm text-slate-600">
                       <span dir="ltr">{org.contact_email || 'بدون بريد'}</span>
-                      {org.phone && <> · <span dir="ltr">{org.phone}</span></>}
+                      {/\d/.test(org.phone || '') && <> · <span dir="ltr">{org.phone}</span></>}
                     </p>
                     <p className="text-xs text-slate-400">
                       سجّلت {formatDate(org.created_at)} · {countOf(org.exhibitions)} معرض · {countOf(org.organization_members)} عضو
