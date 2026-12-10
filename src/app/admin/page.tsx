@@ -62,7 +62,7 @@ export default async function AdminOverview() {
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
           <p className="text-sm text-slate-500">عارضون / منظمون</p>
-          <p className="mt-1 text-xl font-extrabold text-[#102E70]"><span dir="ltr">{o.exhibitors || 0} / {o.organizers || 0}</span></p>
+          <p className="mt-1 text-xl font-extrabold text-[#102E70]">{o.exhibitors || 0} / {o.organizers || 0}</p>
           <p className="mt-0.5 text-xs text-slate-400">{o.suspended_users || 0} حساب موقوف</p>
         </div>
         <Link href="/admin/newsletter" className="rounded-2xl border border-slate-200 bg-white p-4 hover:shadow-md">
