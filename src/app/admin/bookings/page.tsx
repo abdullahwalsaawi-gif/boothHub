@@ -1,0 +1,67 @@
+import { ilikeTerm, one, readListParams, requirePlatformAdmin, type BookingRow } from '@/lib/admin'
+import { BOOKING_STATUS, formatDateTime, formatSAR } from '@/lib/format'
+import { EmptyState, FilterTabs, PageHeader, Pagination, Panel, SearchBox, StatusBadge, TableWrap, td, th } from '@/components/admin/AdminUI'
+
+type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> }
+
+export default async function AdminBookings({ searchParams }: Props) {
+  const { supabase } = await requirePlatformAdmin()
+  const p = await readListParams(searchParams)
+
+  let query = supabase
+    .from('bookings')
+    .select('id, booking_reference, status, total_amount, created_at, organization_name, contact_name, contact_phone, exhibitions(title, organizer_name), booths(booth_number)', { count: 'exact' })
+    .order('created_at', { ascending: false })
+    .range(p.from, p.to)
+  if (p.status) query = query.eq('status', p.status)
+  if (p.q) query = query.or(`booking_reference.ilike.${ilikeTerm(p.q)},contact_name.ilike.${ilikeTerm(p.q)},organization_name.ilike.${ilikeTerm(p.q)},contact_phone.ilike.${ilikeTerm(p.q)}`)
+
+  const { data: rows, count } = await query
+
+  return (
+    <>
+      <PageHeader title="الحجوزات" description="كل طلبات الحجز في المنصة. القرار فيها للمنظم.">
+        <SearchBox placeholder="ابحث برقم الحجز أو اسم العارض" q={p.q} hidden={{ status: p.status }} />
+      </PageHeader>
+
+      <FilterTabs base="/admin/bookings" current={p.status} keep={{ q: p.q }} options={[
+        { value: '', label: 'الكل' },
+        ...Object.entries(BOOKING_STATUS).map(([value, s]) => ({ value, label: s.label })),
+      ]} />
+
+      <Panel>
+        {rows?.length ? (
+          <TableWrap>
+            <table className="w-full min-w-[860px]">
+              <thead className="bg-slate-50">
+                <tr><th className={th}>الرقم</th><th className={th}>المعرض والبوث</th><th className={th}>العارض</th><th className={th}>المبلغ</th><th className={th}>التاريخ</th><th className={th}>الحالة</th></tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(rows as unknown as BookingRow[]).map(b => {
+                  const s = BOOKING_STATUS[b.status] || BOOKING_STATUS.pending
+                  return (
+                    <tr key={b.id}>
+                      <td className={`${td} font-mono text-xs`} dir="ltr">{b.booking_reference}</td>
+                      <td className={td}>
+                        <p className="font-semibold text-[#102E70]">{one(b.exhibitions)?.title || '—'}</p>
+                        <p className="text-xs text-slate-500">بوث {one(b.booths)?.booth_number || '—'} · {one(b.exhibitions)?.organizer_name || '—'}</p>
+                      </td>
+                      <td className={td}>
+                        <p>{b.organization_name || b.contact_name}</p>
+                        <p className="text-xs text-slate-500">{b.contact_name} · <span dir="ltr">{b.contact_phone}</span></p>
+                      </td>
+                      <td className={`${td} whitespace-nowrap`}>{formatSAR(b.total_amount)}</td>
+                      <td className={`${td} whitespace-nowrap text-xs`}>{formatDateTime(b.created_at)}</td>
+                      <td className={td}><StatusBadge {...s} /></td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </TableWrap>
+        ) : <EmptyState text={p.q ? 'ما فيه نتائج لبحثك.' : 'ما فيه حجوزات في هذه القائمة.'} />}
+        <Pagination base="/admin/bookings" page={p.page} total={count || 0} pageSize={p.pageSize} keep={{ q: p.q, status: p.status }} />
+      </Panel>
+    </>
+  )
+}

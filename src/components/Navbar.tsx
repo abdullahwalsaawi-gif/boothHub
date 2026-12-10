@@ -1,7 +1,7 @@
 "use client"
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Menu, X, Bell, User, LogOut, Settings, ChevronDown } from 'lucide-react';
+import { Menu, X, Bell, User, LogOut, Settings, ChevronDown, ShieldCheck } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { signOut } from '@/app/actions/auth';
@@ -12,6 +12,7 @@ export default function Navbar() {
   const [isUserDropdownOpen, setIsUserDropdownOpen] = useState(false);
   const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<any>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const userDropdownRef = useRef<HTMLDivElement>(null);
@@ -37,6 +38,8 @@ export default function Navbar() {
             .eq('id', user.id)
             .single();
           setProfile(profile);
+          const { data: admin } = await supabase.rpc('is_platform_admin');
+          setIsAdmin(admin === true);
         }
       } catch (e) {
         console.error('Error fetching user:', e);
@@ -51,6 +54,7 @@ export default function Navbar() {
       setUser(session?.user ?? null);
       if (!session?.user) {
         setProfile(null);
+        setIsAdmin(false);
       }
     });
 
@@ -95,8 +99,8 @@ export default function Navbar() {
   // Resolve dashboard URL and role label
   const isOrganizer = profile?.account_type === 'organizer' || user?.user_metadata?.account_type === 'organizer';
   const dashboardUrl = isOrganizer ? '/dashboard/organizer' : '/dashboard/exhibitor';
-  const roleLabel = (profile?.role === 'admin' || profile?.account_type === 'admin') 
-    ? 'مسؤول المنصة' 
+  const roleLabel = isAdmin
+    ? 'إدارة المنصة' 
     : isOrganizer 
       ? 'منظم معارض' 
       : 'عارض';
@@ -221,6 +225,17 @@ export default function Navbar() {
                     </div>
 
                     <div className="p-1.5 flex flex-col gap-1">
+                      {isAdmin && (
+                        <Link
+                          href="/admin"
+                          role="menuitem"
+                          onClick={() => setIsUserDropdownOpen(false)}
+                          className="flex items-center gap-2.5 px-3 py-2 text-[#082B78] hover:bg-[#F4F8FF] rounded-xl text-sm font-bold transition-colors"
+                        >
+                          <ShieldCheck size={16} className="text-[#086BEE]" />
+                          <span>لوحة الإدارة</span>
+                        </Link>
+                      )}
                       <Link 
                         href={dashboardUrl} 
                         role="menuitem"
@@ -332,6 +347,16 @@ export default function Navbar() {
                   </span>
                 </div>
               </div>
+              {isAdmin && (
+                <Link
+                  href="/admin"
+                  onClick={() => setIsMenuOpen(false)}
+                  className="py-2.5 px-4 bg-[#0868E9] hover:bg-[#075ad0] text-white font-bold rounded-xl text-center flex items-center justify-center gap-2 text-sm transition-colors"
+                >
+                  <ShieldCheck size={16} />
+                  <span>لوحة الإدارة</span>
+                </Link>
+              )}
               <Link 
                 href={dashboardUrl} 
                 onClick={() => setIsMenuOpen(false)}

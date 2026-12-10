@@ -2,6 +2,7 @@
 
 import { createClient, createAdminClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { refreshPublicExhibitions } from '@/lib/refresh-public-data'
 import { setExhibitionPlanMode, resolveExhibitionHasFloorplan } from '@/lib/exhibition-plan-mode'
 
 export type BoothInput = {
@@ -223,6 +224,7 @@ export async function saveExhibitionFloorplan(input: SaveFloorplanInput) {
     // Register plan mode permanently
     await setExhibitionPlanMode(exhibitionId, 'floorplan')
 
+    refreshPublicExhibitions()
     revalidatePath(`/explore/${exhibitionId}`)
     revalidatePath('/dashboard/organizer')
     revalidatePath(`/dashboard/organizer/exhibitions/${exhibitionId}/floorplan`)
@@ -433,6 +435,7 @@ export async function saveExhibitionBoothsList(input: SaveBoothsListInput) {
     // Register plan mode permanently
     await setExhibitionPlanMode(exhibitionId, 'list')
 
+    refreshPublicExhibitions()
     revalidatePath(`/explore/${exhibitionId}`)
     revalidatePath('/dashboard/organizer')
     revalidatePath(`/dashboard/organizer/exhibitions/${exhibitionId}/floorplan`)
@@ -546,6 +549,7 @@ export async function getExhibitionFloorplanData(exhibitionId: string): Promise<
 export async function registerExhibitionPlanMode(exhibitionId: string, mode: 'floorplan' | 'list') {
   await setExhibitionPlanMode(exhibitionId, mode)
   revalidatePath(`/dashboard/organizer/exhibitions/${exhibitionId}/floorplan`)
+  refreshPublicExhibitions()
   revalidatePath(`/explore/${exhibitionId}`)
   return { success: true }
 }

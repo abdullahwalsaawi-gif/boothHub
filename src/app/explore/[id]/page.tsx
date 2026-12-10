@@ -1,15 +1,22 @@
 import Image from 'next/image';
 import Link from 'next/link';
+import { formatDate } from '@/lib/format';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import Floorplan from '@/components/Floorplan';
 import { MapPin, Calendar, Clock, Info, CheckCircle2, ArrowLeft } from 'lucide-react';
 import { getExhibitionById } from '@/app/actions/exhibitions';
-import { isUserExhibitionManager } from '@/app/actions/bookings';
-import { createClient } from '@/lib/supabase/server';
 import { getExhibitionImage } from '@/lib/utils';
 import { isBookingClosed } from '@/lib/exhibition-dates';
 import { notFound } from 'next/navigation';
+
+// Rebuilt at most once a minute, and at once when the organizer saves changes
+export const revalidate = 60;
+
+// No exhibition is built ahead of time; each one is built on its first visit, then cached
+export async function generateStaticParams() {
+  return [];
+}
 
 export default async function ExhibitionDetails({
   params,
@@ -17,15 +24,15 @@ export default async function ExhibitionDetails({
   params: Promise<{ id: string }>
 }) {
   const { id } = await params;
-  const exhibition = await getExhibitionById(id);
+  const exhibition = await getExhibitionById(id, { publicOnly: true });
 
   if (!exhibition) {
     notFound();
   }
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  const isOrganizer = user ? await isUserExhibitionManager(user.id, user.email, exhibition.id) : false;
+  // The page is the same for every visitor and cached; the booth panel checks on the
+  // visitor's own device whether they manage this exhibition.
+  const isOrganizer = false;
 
   const imageSrc = getExhibitionImage(exhibition);
   const bookingClosed = isBookingClosed(exhibition);
@@ -84,7 +91,7 @@ export default async function ExhibitionDetails({
               </div>
               <div>
                 <p className="text-xs text-foreground mb-1">تاريخ المعرض</p>
-                <p className="font-bold text-primary-dark text-sm">{exhibition.start_date} إلى {exhibition.end_date}</p>
+                <p className="font-bold text-primary-dark text-sm">{formatDate(exhibition.start_date)} إلى {formatDate(exhibition.end_date)}</p>
               </div>
             </div>
             <div className="bg-white p-5 rounded-2xl border border-border shadow-md flex items-center gap-4">
@@ -92,8 +99,8 @@ export default async function ExhibitionDetails({
                 <Clock size={24} />
               </div>
               <div>
-                <p className="text-xs text-foreground mb-1">أوقات العمل</p>
-                <p className="font-bold text-primary-dark text-sm">04:00 م - 11:00 م</p>
+                <p className="text-xs text-foreground mb-1">الحجز</p>
+                <p className="font-bold text-primary-dark text-sm">{bookingClosed ? 'مغلق، المعرض بدأ' : 'مفتوح لين يبدأ المعرض'}</p>
               </div>
             </div>
             <div className="bg-white p-5 rounded-2xl border border-border shadow-md flex items-center gap-4">
@@ -102,7 +109,7 @@ export default async function ExhibitionDetails({
               </div>
               <div>
                 <p className="text-xs text-foreground mb-1">الجهة المنظمة</p>
-                <p className="font-bold text-primary-dark text-sm">{exhibition.organization_name || 'جهة معتمدة'}</p>
+                <p className="font-bold text-primary-dark text-sm">{exhibition.organization_name || '—'}</p>
               </div>
             </div>
           </div>
@@ -118,12 +125,12 @@ export default async function ExhibitionDetails({
                   {bookingClosed
                     ? 'انتهى وقت الحجز لأن المعرض بدأ. يمكنك استعراض البوثات فقط.'
                     : exhibition.has_floorplan === false 
-                    ? 'استعرض قائمة البوثات المنظمة واختر البوث المناسب لإرسال طلب الحجز المباشر.' 
+                    ? 'اختر البوث المناسب وأرسل طلب الحجز.' 
                     : 'اختر البوث الأخضر المتاح لإرسال طلب الحجز.'}
                 </p>
               </div>
               <Link href="/ai-assistant" className="text-primary text-xs font-semibold hover:underline flex items-center gap-1.5 self-start sm:self-auto">
-                <span>هل تحتاج مساعدة في اختيار البوث؟ استشر المساعد الذكي</span>
+                <span>محتار أي بوث يناسبك؟ اسأل المساعد</span>
               </Link>
             </div>
             
@@ -143,7 +150,7 @@ export default async function ExhibitionDetails({
               {exhibition.description}
             </p>
 
-            <h3 className="text-xl font-bold text-primary-dark mb-4">شروط المشاركة والتجهيزات</h3>
+            <h3 className="text-xl font-bold text-primary-dark mb-4">شروط عامة للمشاركة</h3>
             <ul className="space-y-3 text-sm">
               {[
                 "أن تكون الجهة المشاركة ذات نشاط رسمي متوافق مع موضوع المعرض.",

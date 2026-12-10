@@ -5,6 +5,7 @@ import { isBookingClosed } from '@/lib/exhibition-dates'
 import { revalidatePath } from 'next/cache'
 import { isExhibitionDeleted, getDeletedExhibitionIds } from '@/lib/deleted-exhibitions'
 import { resolveExhibitionHasFloorplan } from '@/lib/exhibition-plan-mode'
+import { getBoothLayout } from '@/lib/public-data'
 
 export type BoothData = {
   id: string
@@ -78,30 +79,23 @@ export async function getExhibitionBooths(exhibitionId: string): Promise<BoothDa
     const adminClient = createAdminClient()
     const queryClient = adminClient || supabase
 
-    // Fetch exhibition plan if available
-    const { data: plan } = await queryClient
-      .from('exhibition_plans')
-      .select('width, height, plan_file_url, title')
-      .eq('exhibition_id', exhibitionId)
-      .maybeSingle()
-
-    // Fetch booths
-    const { data: booths, error: boothError } = await queryClient
-      .from('booths')
-      .select('*')
-      .eq('exhibition_id', exhibitionId)
+    // The layout comes from the shared cache; booking status is always read live, in parallel
+    const [layout, { data: bookings }] = await Promise.all([
+      getBoothLayout(exhibitionId),
+      queryClient
+        .from('bookings')
+        .select('booth_id, status')
+        .eq('exhibition_id', exhibitionId)
+        .in('status', ['pending', 'confirmed']),
+    ])
+    const plan = layout.plan
+    const booths = layout.booths
+    const boothError = null
 
     const hasFloorplan = await resolveExhibitionHasFloorplan(exhibitionId, plan, booths)
 
     const hallWidth = plan?.width ? Number(plan.width) : (hasFloorplan ? 40 : undefined)
     const hallHeight = plan?.height ? Number(plan.height) : (hasFloorplan ? 30 : undefined)
-
-    // Fetch active bookings for this exhibition to dynamically compute availability
-    const { data: bookings } = await queryClient
-      .from('bookings')
-      .select('booth_id, status')
-      .eq('exhibition_id', exhibitionId)
-      .in('status', ['pending', 'confirmed'])
 
     // Prioritize confirmed over pending if a booth has multiple records
     const bookingStatusByBoothId = new Map<string, 'pending' | 'confirmed'>()
@@ -112,19 +106,9 @@ export async function getExhibitionBooths(exhibitionId: string): Promise<BoothDa
       }
     })
 
+    // No booths yet: show nothing rather than placeholder booths that can't be booked
     if (boothError || !booths || booths.length === 0) {
-      // Return default visual booths with realistic interactive coordinates
-      return [
-        { id: 'b-1', number: 'A1', size_sqm: 9, price: 5000, status: 'available', x: 50, y: 50, width: 60, height: 60, amenities: ['كهرباء', 'طاولة وكراسي', 'إنترنت فائق السرعة'], hallWidth: 420, hallHeight: 420, hasFloorplan: true },
-        { id: 'b-2', number: 'A2', size_sqm: 9, price: 5000, status: 'booked', x: 120, y: 50, width: 60, height: 60, amenities: ['كهرباء', 'طاولة وكراسي'], hallWidth: 420, hallHeight: 420, hasFloorplan: true },
-        { id: 'b-3', number: 'A3', size_sqm: 9, price: 5000, status: 'pending', x: 190, y: 50, width: 60, height: 60, amenities: ['كهرباء', 'طاولة وكراسي'], hallWidth: 420, hallHeight: 420, hasFloorplan: true },
-        { id: 'b-4', number: 'A4', size_sqm: 9, price: 5000, status: 'available', x: 260, y: 50, width: 60, height: 60, amenities: ['كهرباء', 'طاولة وكراسي'], hallWidth: 420, hallHeight: 420, hasFloorplan: true },
-        { id: 'b-5', number: 'B1', size_sqm: 16, price: 8000, status: 'available', x: 50, y: 150, width: 80, height: 80, amenities: ['كهرباء ثلاثية الفاز', 'شاشة عرض 55 بوصة'], hallWidth: 420, hallHeight: 420, hasFloorplan: true },
-        { id: 'b-6', number: 'B2', size_sqm: 16, price: 8000, status: 'unavailable', x: 140, y: 150, width: 80, height: 80, amenities: ['تحت الصيانة'], hallWidth: 420, hallHeight: 420, hasFloorplan: true },
-        { id: 'b-7', number: 'B3', size_sqm: 16, price: 8000, status: 'available', x: 230, y: 150, width: 80, height: 80, amenities: ['كهرباء ثلاثية الفاز', 'شاشة عرض'], hallWidth: 420, hallHeight: 420, hasFloorplan: true },
-        { id: 'b-8', number: 'C1', size_sqm: 25, price: 12000, status: 'available', x: 50, y: 270, width: 120, height: 60, amenities: ['موقع مميز', 'شاشة LED', 'أثاث فاخر'], hallWidth: 420, hallHeight: 420, hasFloorplan: true },
-        { id: 'b-9', number: 'C2', size_sqm: 25, price: 12000, status: 'booked', x: 180, y: 270, width: 120, height: 60, amenities: ['موقع مميز', 'أثاث فاخر'], hallWidth: 420, hallHeight: 420, hasFloorplan: true }
-      ]
+      return []
     }
 
     return booths.map(b => {
@@ -370,7 +354,7 @@ export async function getUserBookings(): Promise<BookingRecord[]> {
       booking_reference: b.booking_reference,
       booth_id: b.booth_id,
       exhibition_id: b.exhibition_id,
-      exhibition_title: b.exhibitions?.title || 'معرض تقني',
+      exhibition_title: b.exhibitions?.title || 'معرض محذوف',
       booth_number: b.booths?.booth_number || 'A1',
       organization_name: b.organization_name,
       contact_name: b.contact_name,
@@ -543,23 +527,7 @@ export async function updateBookingStatus(
       return { success: false, error: updateErr?.message || 'فشل تحديث حالة الحجز' }
     }
 
-    // 5. Send notification to exhibitor
-    if (booking.exhibitor_id) {
-      const notifMessage = newStatus === 'confirmed'
-        ? `تهانينا! تم تأكيد طلب حجز البوث ذو الرقم المرجعي (${booking.booking_reference}) من قبل منظم المعرض.`
-        : `نأسف لإبلاغك، تم رفض طلب حجز البوث ذو الرقم المرجعي (${booking.booking_reference}) من قبل منظم المعرض.`
-
-      try {
-        await supabase.from('notifications').insert({
-          user_id: booking.exhibitor_id,
-          title: newStatus === 'confirmed' ? 'تم تأكيد طلب الحجز' : 'تم رفض طلب الحجز',
-          message: notifMessage,
-          type: newStatus === 'confirmed' ? 'success' : 'error'
-        })
-      } catch (notifErr) {
-        console.warn('Notification insert notice:', notifErr)
-      }
-    }
+    // The exhibitor is notified by the notify_booking_change trigger (migration 012)
 
     revalidatePath('/dashboard/organizer')
     revalidatePath('/dashboard/exhibitor')
@@ -694,4 +662,26 @@ export async function getOrganizerBooths(): Promise<OrganizerBoothRecord[]> {
     console.error('Error fetching organizer booths:', err)
     return []
   }
+}
+
+/** Exhibitor withdraws their own pending or confirmed booking. RLS allows only this transition. */
+export async function cancelMyBooking(bookingId: string): Promise<{ success: boolean; error?: string }> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { success: false, error: 'سجّل دخولك أولاً' }
+
+  const { data: rows, error } = await supabase
+    .from('bookings')
+    .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+    .eq('id', bookingId)
+    .eq('exhibitor_id', user.id)
+    .in('status', ['pending', 'confirmed'])
+    .select('exhibition_id')
+
+  if (error || !rows?.length) return { success: false, error: 'تعذّر إلغاء الطلب. حدّث الصفحة وحاول مرة ثانية.' }
+
+  revalidatePath('/dashboard/exhibitor')
+  revalidatePath('/dashboard/organizer')
+  revalidatePath(`/explore/${rows[0].exhibition_id}`)
+  return { success: true }
 }

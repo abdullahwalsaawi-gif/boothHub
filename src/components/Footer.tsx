@@ -101,7 +101,7 @@ export default function Footer() {
               </Link>
 
               <p className="text-[#D5E2F5] text-sm sm:text-[15px] leading-relaxed mb-6 font-normal max-w-sm">
-                منصة ذكية متكاملة لإدارة المعارض وحجز البوثات، تربط المنظمين بالعارضين لتجربة رقمية سلسة.
+                منصة سعودية لحجز بوثات المعارض، تجمع المنظمين والعارضين في مكان واحد.
               </p>
 
               {/* Interactive Social Media Icons in subtle glowing circular frames */}
@@ -118,28 +118,8 @@ export default function Footer() {
                 </a>
 
                 {/* X / Twitter */}
-                <a
-                  href="https://x.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="حساب تويتر / إكس"
-                  className="w-10 h-10 rounded-full border border-[#1685FF]/30 bg-white/5 flex items-center justify-center text-[#D5E2F5] hover:text-white hover:bg-[#0866E8] hover:border-[#1685FF] hover:shadow-lg hover:shadow-[#0866E8]/35 hover:-translate-y-0.5 transition-all duration-200"
-                >
-                  <span className="font-bold text-sm">𝕏</span>
-                </a>
 
                 {/* Instagram */}
-                <a
-                  href="https://instagram.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="حساب انستغرام"
-                  className="w-10 h-10 rounded-full border border-[#1685FF]/30 bg-white/5 flex items-center justify-center text-[#D5E2F5] hover:text-white hover:bg-[#FF625B] hover:border-[#FF625B] hover:shadow-lg hover:shadow-[#FF625B]/35 hover:-translate-y-0.5 transition-all duration-200"
-                >
-                  <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
-                    <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.13-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/>
-                  </svg>
-                </a>
 
                 {/* Website */}
                 <a
@@ -233,7 +213,7 @@ export default function Footer() {
               </div>
 
               <p className="text-[#D5E2F5] text-sm leading-relaxed mb-4 font-normal">
-                اشترك ليصلك جديد المعارض والفعاليات والعروض الحصرية.
+                يوصلك بريد لما يُنشر معرض جديد.
               </p>
 
               <form onSubmit={handleSubmit} className="flex flex-col gap-3">

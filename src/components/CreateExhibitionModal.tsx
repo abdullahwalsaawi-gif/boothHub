@@ -17,7 +17,7 @@ import {
   Check
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { createExhibition } from '@/app/actions/exhibitions';
+import { createExhibition, toggleExhibitionVisibility } from '@/app/actions/exhibitions';
 import { registerExhibitionPlanMode } from '@/app/actions/floorplan';
 import { SAUDI_REGIONS } from '@/lib/saudi-regions';
 import { EXHIBITION_CATEGORIES, checkCategoryDescriptionConflict } from '@/lib/categories';
@@ -33,7 +33,7 @@ export default function CreateExhibitionModal() {
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -102,15 +102,21 @@ export default function CreateExhibitionModal() {
     setStep('basic');
     setCreatedExhibitionId(null);
     setError(null);
-    setSuccess(false);
+    setNotice(null);
   };
 
-  const handleSaved = () => {
-    setSuccess(true);
+  // The exhibition was saved as a draft in step 1; publish it now that it has booths.
+  const handleSaved = async () => {
+    if (createdExhibitionId) {
+      const res = await toggleExhibitionVisibility(createdExhibitionId, 'published');
+      setNotice(res.success
+        ? { ok: true, text: 'نُشر المعرض وصار ظاهراً للعارضين.' }
+        : { ok: false, text: res.error || 'حُفظ المعرض كمسودة. تقدر تنشره من لوحتك.' });
+    }
     setTimeout(() => {
       handleClose();
       window.location.reload();
-    }, 1200);
+    }, 2500);
   };
 
   const isFullScreenStep = step === 'interactive_floorplan' || step === 'list_booths';
@@ -127,6 +133,13 @@ export default function CreateExhibitionModal() {
         <Plus size={16} />
         <span>إنشاء معرض جديد</span>
       </button>
+
+      {notice && mounted && createPortal(
+        <div role="status" className={`fixed bottom-6 left-1/2 z-[120] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-2xl px-5 py-4 text-center text-sm font-bold text-white shadow-2xl ${notice.ok ? 'bg-emerald-600' : 'bg-[#102E70]'}`} dir="rtl">
+          {notice.text}
+        </div>,
+        document.body
+      )}
 
       {mounted && isOpen && createPortal(
         <div className={`fixed inset-0 z-[100] bg-black/70 backdrop-blur-xs flex items-center justify-center ${isFullScreenStep ? 'p-2 sm:p-4 overflow-hidden' : 'p-3 sm:p-5 overflow-y-auto'}`}>
@@ -184,7 +197,7 @@ export default function CreateExhibitionModal() {
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-xs font-bold text-[#102E70] block">التصنيف *</label>
-                    <span className="text-[11px] text-gray-400 font-normal">10 تصنيفات معتمدة</span>
+                    
                   </div>
                   <select 
                     name="category" 
@@ -357,7 +370,7 @@ export default function CreateExhibitionModal() {
                       إنشاء مخطط تفاعلي
                     </h3>
                     <p className="text-xs text-[#65789A] leading-relaxed mb-4">
-                      يختاره المنظم لتصميم مخطط بصري متكامل للقاعة وتوزيع البوثات والمداخل والممرات هندسياً.
+                      ترسم القاعة وتوزّع البوثات والمداخل والممرات عليها.
                     </p>
                   </div>
 

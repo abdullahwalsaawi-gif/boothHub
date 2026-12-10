@@ -1,0 +1,138 @@
+import { unstable_cache } from 'next/cache'
+import { createClient as createSupabaseClient, type SupabaseClient } from '@supabase/supabase-js'
+import { createAdminClient } from '@/lib/supabase/server'
+import { sanitizeSupabaseKey, sanitizeSupabaseUrl } from '@/lib/supabase/sanitize'
+
+/**
+ * Cached reads of public exhibition data.
+ *
+ * The site's server runs far from the database, so every query costs a long round trip.
+ * Data that is the same for every visitor (published exhibitions, booth layouts) is cached
+ * here for a minute and cleared at once by the organizer actions that change it
+ * (see refreshPublicExhibitions). Booking status is never cached.
+ *
+ * Nothing in this file may read cookies or headers: a cached result is shared by all visitors.
+ */
+
+export const PUBLIC_EXHIBITIONS_TAG = 'public-exhibitions'
+const CACHE_SECONDS = 60
+
+function createPublicClient(): SupabaseClient | null {
+  const url = sanitizeSupabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL)
+  const key = sanitizeSupabaseKey(
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  )
+  if (!url || !key) return null
+  return createSupabaseClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+}
+
+/** Throws instead of returning an error, so a failed query is never cached. */
+function rowsOrThrow<T>(result: { data: T | null; error: { message: string } | null }): T | null {
+  if (result.error) throw new Error(result.error.message)
+  return result.data
+}
+
+export type PublishedExhibitionFilters = {
+  city?: string
+  category?: string
+  search?: string
+}
+
+export const getPublishedExhibitionRows = unstable_cache(
+  async (filters: PublishedExhibitionFilters): Promise<any[]> => {
+    const supabase = createPublicClient()
+    if (!supabase) return []
+
+    let query = supabase
+      .from('exhibitions')
+      .select(`
+        *,
+        organizations (name),
+        booths (id, operational_status)
+      `)
+      .eq('status', 'published')
+
+    if (filters.city && filters.city !== 'الكل' && filters.city !== 'المدينة') {
+      const c = filters.city.trim()
+      if (c === 'القصيم' || c === 'بريدة') {
+        query = query.or(`city.eq.القصيم,city.eq.بريدة,city.ilike.%القصيم%,city.ilike.%بريدة%,venue.ilike.%بريدة%,venue.ilike.%القصيم%`)
+      } else {
+        query = query.or(`city.eq.${c},city.ilike.%${c}%,venue.ilike.%${c}%`)
+      }
+    }
+
+    if (filters.category && filters.category !== 'الكل' && filters.category !== 'النوع') {
+      const catFilter = filters.category.trim()
+      if (catFilter === 'ثقافة وكتب' || catFilter === 'ثقافة') {
+        query = query.or('category.eq.ثقافة وكتب,category.eq.ثقافة,category.ilike.%ثقافة%')
+      } else if (catFilter === 'قهوة ومشروبات' || catFilter === 'قهوة') {
+        query = query.or('category.eq.قهوة ومشروبات,category.eq.قهوة,category.ilike.%قهوة%')
+      } else if (catFilter === 'عطور وتجميل' || catFilter === 'عطور') {
+        query = query.or('category.eq.عطور وتجميل,category.eq.عطور,category.ilike.%عطور%')
+      } else if (catFilter === 'أزياء وملابس' || catFilter === 'ملابس' || catFilter === 'أزياء') {
+        query = query.or('category.eq.أزياء وملابس,category.eq.أزياء,category.eq.ملابس,category.ilike.%أزياء%,category.ilike.%ملابس%')
+      } else if (catFilter === 'تراث وثقافة' || catFilter === 'تراث') {
+        query = query.or('category.eq.تراث وثقافة,category.eq.تراث,category.ilike.%تراث%')
+      } else {
+        query = query.eq('category', catFilter)
+      }
+    }
+
+    if (filters.search) {
+      query = query.ilike('title', `%${filters.search}%`)
+    }
+
+    return rowsOrThrow(await query.order('start_date', { ascending: true })) || []
+  },
+  ['published-exhibitions'],
+  { tags: [PUBLIC_EXHIBITIONS_TAG], revalidate: CACHE_SECONDS }
+)
+
+/** The plan and booth rows of one exhibition, loaded together. */
+export const getBoothLayout = unstable_cache(
+  async (exhibitionId: string): Promise<{ plan: any | null; booths: any[] }> => {
+    const client = createAdminClient() || createPublicClient()
+    if (!client) return { plan: null, booths: [] }
+
+    const [plan, booths] = await Promise.all([
+      client
+        .from('exhibition_plans')
+        .select('width, height, plan_file_url, title')
+        .eq('exhibition_id', exhibitionId)
+        .maybeSingle(),
+      client.from('booths').select('*').eq('exhibition_id', exhibitionId),
+    ])
+
+    return { plan: rowsOrThrow(plan), booths: rowsOrThrow(booths) || [] }
+  },
+  ['booth-layout'],
+  { tags: [PUBLIC_EXHIBITIONS_TAG], revalidate: CACHE_SECONDS }
+)
+
+/**
+ * A published exhibition with its organizer name, or null when it is not public
+ * (hidden, draft or missing). The caller then falls back to a per-visitor read.
+ */
+export const getPublishedExhibitionRow = unstable_cache(
+  async (id: string): Promise<any | null> => {
+    const supabase = createPublicClient()
+    if (!supabase) return null
+
+    const row = rowsOrThrow(
+      await supabase
+        .from('exhibitions')
+        .select(`
+          *,
+          organizations (name)
+        `)
+        .eq('id', id)
+        .eq('status', 'published')
+        .maybeSingle()
+    )
+    return row || null
+  },
+  ['published-exhibition'],
+  { tags: [PUBLIC_EXHIBITIONS_TAG], revalidate: CACHE_SECONDS }
+)

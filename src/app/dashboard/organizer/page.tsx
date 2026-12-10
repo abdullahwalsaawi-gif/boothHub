@@ -9,7 +9,7 @@ export default async function OrganizerDashboard() {
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect('/login');
+    redirect('/login?next=/dashboard/organizer');
   }
 
   const { data: profile } = await supabase
@@ -18,12 +18,31 @@ export default async function OrganizerDashboard() {
     .eq('id', user.id)
     .single();
 
+  if (profile?.account_type !== 'organizer' && user.user_metadata?.account_type !== 'organizer') {
+    redirect('/dashboard/exhibitor');
+  }
+
   // Strict Organizer Isolation: Fetch ONLY exhibitions, bookings and booths owned by this user
-  const [exhibitions, bookings, booths] = await Promise.all([
+  const [exhibitions, bookings, booths, { data: membership }, { data: notifications }] = await Promise.all([
     getOrganizerExhibitions(),
     getOrganizerBookings(),
-    getOrganizerBooths()
+    getOrganizerBooths(),
+    supabase
+      .from('organization_members')
+      .select('organizations(name, approval_status, review_note)')
+      .eq('user_id', user.id)
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from('notifications')
+      .select('id, title, message, type, is_read, created_at')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(30),
   ]);
+  type Review = { name: string; approval_status: string; review_note: string | null };
+  const embedded = (membership as { organizations?: Review | Review[] | null } | null)?.organizations;
+  const organizationReview = (Array.isArray(embedded) ? embedded[0] : embedded) ?? null;
 
   return (
     <OrganizerDashboardClient
@@ -31,6 +50,8 @@ export default async function OrganizerDashboard() {
       initialBookings={bookings}
       initialBooths={booths}
       profile={profile}
+      organizationReview={organizationReview}
+      notifications={notifications || []}
     />
   );
 }
