@@ -1,5 +1,6 @@
 "use client"
 
+import { formatDate } from '@/lib/format';
 import Link from 'next/link';
 import { isBookingClosed } from '@/lib/exhibition-dates';
 import Image from 'next/image';
@@ -119,7 +120,7 @@ export default function FeaturedExhibitions({ exhibitions }: FeaturedExhibitions
           <div className="text-center py-16 bg-white border border-[#E2E8F0] rounded-3xl p-8 max-w-md mx-auto shadow-sm">
             <Store className="w-12 h-12 text-[#65789A] mx-auto mb-3 opacity-60" />
             <p className="text-lg font-bold text-[#082B78] mb-1">لا توجد معارض متاحة حاليًا.</p>
-            <p className="text-sm text-[#71809D]">يرجى معاودة التحقق لاحقًا أو استكشاف أرشيف الفعاليات.</p>
+            <p className="text-sm text-[#71809D]">تظهر المعارض هنا أول ما ينشرها منظموها.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-7 items-stretch">
@@ -195,7 +196,7 @@ export default function FeaturedExhibitions({ exhibitions }: FeaturedExhibitions
                       {/* Dates */}
                       <div className="flex items-center gap-2.5 text-sm text-[#71809D]">
                         <Calendar size={17} className="text-[#086BEE] shrink-0" />
-                        <span className="truncate font-medium">{ex.start_date} إلى {ex.end_date}</span>
+                        <span className="truncate font-medium">{formatDate(ex.start_date)} إلى {formatDate(ex.end_date)}</span>
                       </div>
 
                       {/* Booths Count */}

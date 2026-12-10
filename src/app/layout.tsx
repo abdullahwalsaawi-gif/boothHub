@@ -6,7 +6,7 @@ const alexandria = Alexandria({ subsets: ["arabic", "latin"], display: "swap" })
 
 export const metadata: Metadata = {
   title: "بوث هب | Booth Hub",
-  description: "منصة ذكية لإدارة المعارض وحجز البوثات",
+  description: "احجز بوثك في المعارض السعودية، أو اعرض معرضك واستقبل طلبات الحجز",
 };
 
 export default function RootLayout({

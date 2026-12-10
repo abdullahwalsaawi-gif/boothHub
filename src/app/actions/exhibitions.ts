@@ -341,14 +341,6 @@ export async function createExhibition(formData: FormData) {
     }
     const organizationId = provisionRes.organizationId
 
-    // A new organization waits for platform approval; until then its exhibitions are saved as drafts
-    const { data: org } = await supabase
-      .from('organizations')
-      .select('approval_status')
-      .eq('id', organizationId)
-      .maybeSingle()
-    const canPublish = !org?.approval_status || org.approval_status === 'approved'
-
     const title = (formData.get('title') as string)?.trim()
     const description = (formData.get('description') as string)?.trim()
     const category = (formData.get('category') as string)?.trim()
@@ -356,7 +348,6 @@ export async function createExhibition(formData: FormData) {
     const venue = (formData.get('venue') as string)?.trim()
     const startDate = formData.get('startDate') as string
     const endDate = formData.get('endDate') as string
-    const requestedStatus = (formData.get('status') as string) || 'published'
 
     if (!title || !category || !city || !venue || !startDate || !endDate) {
       return { success: false, error: 'يرجى استكمال جميع الحقول الإلزامية (اسم المعرض، التصنيف، المدينة، المقر، وتواريخ البداية والنهاية)' }
@@ -383,7 +374,8 @@ export async function createExhibition(formData: FormData) {
       start_date: startDate,
       end_date: endDate,
       cover_image_url: coverImageUrl || null,
-      status: canPublish ? requestedStatus : 'draft'
+      // Always a draft first: it is published after booths are added (see CreateExhibitionModal)
+      status: 'draft'
     }
     console.log('[createExhibition] Supabase INSERT payload fields:', Object.keys(insertPayload))
 
@@ -398,22 +390,6 @@ export async function createExhibition(formData: FormData) {
       return { success: false, error: error.message || 'فشل حفظ المعرض في قاعدة البيانات' }
     }
 
-    // Seed default booths for newly created exhibition
-    if (data?.id) {
-      const defaultBooths = [
-        { exhibition_id: data.id, booth_number: 'A1', size_sqm: 9, price: 4500, position_x: 50, position_y: 50, width: 60, height: 60, operational_status: 'operational' },
-        { exhibition_id: data.id, booth_number: 'A2', size_sqm: 9, price: 4500, position_x: 120, position_y: 50, width: 60, height: 60, operational_status: 'operational' },
-        { exhibition_id: data.id, booth_number: 'A3', size_sqm: 9, price: 4500, position_x: 190, position_y: 50, width: 60, height: 60, operational_status: 'operational' },
-        { exhibition_id: data.id, booth_number: 'B1', size_sqm: 16, price: 7500, position_x: 50, position_y: 150, width: 80, height: 80, operational_status: 'operational' },
-        { exhibition_id: data.id, booth_number: 'B2', size_sqm: 16, price: 7500, position_x: 140, position_y: 150, width: 80, height: 80, operational_status: 'operational' },
-        { exhibition_id: data.id, booth_number: 'C1', size_sqm: 25, price: 11000, position_x: 50, position_y: 270, width: 120, height: 60, operational_status: 'operational' }
-      ]
-      try {
-        await supabase.from('booths').insert(defaultBooths)
-      } catch (boothErr) {
-        console.warn('Booths insert notice:', boothErr)
-      }
-    }
 
     refreshPublicExhibitions()
     revalidatePath('/explore')
@@ -702,6 +678,24 @@ export async function toggleExhibitionVisibility(
           success: false, 
           error: 'لا يمكن نشر المعرض: يرجى استكمال البيانات الأساسية أولاً (العنوان، المدينة، المقر، وتواريخ البداية والنهاية).' 
         }
+      }
+      const { count: boothCount } = await supabase
+        .from('booths')
+        .select('id', { count: 'exact', head: true })
+        .eq('exhibition_id', id)
+      if (!boothCount) {
+        return { success: false, error: 'أضف بوثاً واحداً على الأقل قبل نشر المعرض.' }
+      }
+
+      const { data: org } = await supabase
+        .from('exhibitions')
+        .select('organizations(approval_status)')
+        .eq('id', id)
+        .maybeSingle()
+      const orgRel = (org as { organizations?: { approval_status?: string } | { approval_status?: string }[] | null } | null)?.organizations
+      const approval = Array.isArray(orgRel) ? orgRel[0]?.approval_status : orgRel?.approval_status
+      if (approval && approval !== 'approved') {
+        return { success: false, error: 'المعرض محفوظ كمسودة. تقدر تنشره بعد ما تعتمد إدارة المنصة جهتك.' }
       }
     }
 

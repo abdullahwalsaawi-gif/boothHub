@@ -95,8 +95,15 @@ export default function Floorplan({
         const { data: { user } } = await supabase.auth.getUser();
         if (user) {
           setCurrentUser(user);
-          setContactName(user.user_metadata?.full_name || '');
-          setContactPhone(user.user_metadata?.phone || '');
+          // Prefer the saved profile; fall back to what was entered at sign-up
+          const { data: profile } = await supabase
+            .from('profiles')
+            .select('full_name, phone')
+            .eq('id', user.id)
+            .maybeSingle();
+          const phone = [profile?.phone, user.user_metadata?.phone].find(v => /\d{6,}/.test(v || '')) || '';
+          setContactName(profile?.full_name || user.user_metadata?.full_name || '');
+          setContactPhone(phone.replace(/^\+966/, '0'));
           setOrgName(user.user_metadata?.organization_name || '');
 
           const managerStatus = await checkIsExhibitionManagerAction(exhibitionId);
@@ -1140,11 +1147,11 @@ export default function Floorplan({
                       value={orgName} 
                       onChange={(e) => setOrgName(e.target.value)}
                       placeholder="مثال: شركة الحلول المتقدمة"
-                      className="w-full px-4 py-2.5 bg-secondary-bg border border-border rounded-xl text-sm focus:outline-none focus:border-primary"
+                      className="w-full px-4 py-2.5 bg-secondary-bg border border-border rounded-xl text-base sm:text-sm focus:outline-none focus:border-primary"
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="text-xs font-bold text-primary-dark block mb-1">اسم مسؤول التواصل *</label>
                       <input 
@@ -1153,7 +1160,7 @@ export default function Floorplan({
                         value={contactName} 
                         onChange={(e) => setContactName(e.target.value)}
                         placeholder="الاسم الثلاثي"
-                        className="w-full px-4 py-2.5 bg-secondary-bg border border-border rounded-xl text-sm focus:outline-none focus:border-primary"
+                        className="w-full px-4 py-2.5 bg-secondary-bg border border-border rounded-xl text-base sm:text-sm focus:outline-none focus:border-primary"
                       />
                     </div>
                     <div>
@@ -1165,7 +1172,7 @@ export default function Floorplan({
                         onChange={(e) => setContactPhone(e.target.value)}
                         placeholder="05xxxxxxxx"
                         dir="ltr"
-                        className="w-full px-4 py-2.5 bg-secondary-bg border border-border rounded-xl text-sm focus:outline-none focus:border-primary"
+                        className="w-full px-4 py-2.5 bg-secondary-bg border border-border rounded-xl text-base sm:text-sm focus:outline-none focus:border-primary"
                       />
                     </div>
                   </div>

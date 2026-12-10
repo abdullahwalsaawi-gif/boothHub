@@ -44,7 +44,7 @@ export default function HeroSection() {
               className="inline-flex items-center gap-2.5 bg-[#F4F8FF] border border-[#086BEE]/20 px-4 py-1.5 rounded-full text-xs sm:text-[13px] font-bold text-[#086BEE] mb-5 shadow-sm"
             >
               <span className="w-2 h-2 rounded-full bg-[#086BEE] animate-pulse shrink-0"></span>
-              <span>المنصة الذكية لإدارة وحجز بوثات المعارض في المملكة</span>
+              <span>حجز بوثات المعارض في السعودية</span>
             </motion.div>
 
             {/* Main Heading: Alexandria with proper line separation so dots never overlap */}
@@ -67,7 +67,7 @@ export default function HeroSection() {
               transition={{ delay: 0.25, duration: 0.6 }}
               className="text-[15px] sm:text-[16px] md:text-[17px] text-[#65789A] leading-[1.8] max-w-xl mb-8 font-normal"
             >
-              اكتشف المعارض القادمة، استعرض البوثات المتاحة، واحجز مساحتك بسهولة مع توصيات ذكية مدعومة بنماذج Gemini.
+              تصفّح المعارض القادمة، واختر بوثك من مخطط القاعة، وأرسل طلب الحجز للمنظم مباشرة.
             </motion.p>
 
             {/* Action Buttons */}
@@ -148,10 +148,10 @@ export default function HeroSection() {
                 <Users size={24} />
               </div>
               <h3 className="text-lg font-bold text-[#082B78] mb-2">
-                تجربة سلسة للمستخدم
+                للعارضين
               </h3>
               <p className="text-sm text-[#65789A] leading-relaxed mt-auto">
-                تواصل، احجز، ووسع فرصك في عالم المعارض.
+                اختر البوث وأرسل طلبك، وتابع رد المنظم من لوحتك.
               </p>
             </motion.div>
 
@@ -166,10 +166,10 @@ export default function HeroSection() {
                 <Settings size={24} />
               </div>
               <h3 className="text-lg font-bold text-[#082B78] mb-2">
-                إدارة احترافية ومتكاملة
+                للمنظمين
               </h3>
               <p className="text-sm text-[#65789A] leading-relaxed mt-auto">
-                أدوات قوية للمنظم لإدارة المعارض والمخططات والحجوزات.
+                أنشئ معرضك وارسم مخطط القاعة واستقبل طلبات الحجز.
               </p>
             </motion.div>
 
@@ -184,10 +184,10 @@ export default function HeroSection() {
                 <Calendar size={24} />
               </div>
               <h3 className="text-lg font-bold text-[#082B78] mb-2">
-                جميع المعارض في مكان واحد
+                كل المعارض في صفحة واحدة
               </h3>
               <p className="text-sm text-[#65789A] leading-relaxed mt-auto">
-                ابحث في مختلف الفئات والمناطق واعثر على مساحتك بسهولة.
+                ابحث بالمدينة أو بنوع النشاط.
               </p>
             </motion.div>
 

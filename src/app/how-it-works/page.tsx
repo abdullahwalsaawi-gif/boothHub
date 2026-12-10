@@ -247,7 +247,7 @@ export default function HowItWorksPage() {
                 </div>
                 <div>
                   <h3 className="text-2xl font-bold text-[#082B78] mb-2">
-                    مساعدك الذكي في رحلة اختيار المعرض
+                    المساعد يقترح عليك المعارض المناسبة
                   </h3>
                   <p className="text-[#65789A] text-sm md:text-base leading-relaxed max-w-2xl">
                     يوفر مساعد بوث هب الذكي تجربة تفاعلية تساعد المستخدمين على استكشاف المعارض والمساحات المناسبة، والإجابة عن الاستفسارات المرتبطة بالخدمات والمعلومات المتاحة داخل المنصة.

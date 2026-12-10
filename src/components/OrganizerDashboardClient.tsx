@@ -47,6 +47,8 @@ import {
 import { Exhibition, deleteExhibition, toggleExhibitionVisibility, getOrganizerExhibitions } from '@/app/actions/exhibitions';
 import { BookingRecord, OrganizerBoothRecord, updateBookingStatus } from '@/app/actions/bookings';
 import { signOut } from '@/app/actions/auth';
+import { markAllNotificationsRead } from '@/app/actions/notifications';
+import { formatDateTime } from '@/lib/format';
 import { getExhibitionImage } from '@/lib/utils';
 import CreateExhibitionModal from '@/components/CreateExhibitionModal';
 import EditExhibitionModal from '@/components/EditExhibitionModal';
@@ -60,6 +62,7 @@ interface OrganizerDashboardClientProps {
   initialBooths: OrganizerBoothRecord[];
   profile: any;
   organizationReview?: { name: string; approval_status: string; review_note: string | null } | null;
+  notifications?: { id: string; title: string; message: string; type: string; is_read: boolean; created_at: string }[];
 }
 
 export default function OrganizerDashboardClient({
@@ -68,7 +71,9 @@ export default function OrganizerDashboardClient({
   initialBooths,
   profile,
   organizationReview,
+  notifications = [],
 }: OrganizerDashboardClientProps) {
+  const unreadCount = notifications.filter(n => !n.is_read).length;
   // Navigation State
   const [mounted, setMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<TabType>('overview');
@@ -428,7 +433,7 @@ export default function OrganizerDashboardClient({
           >
             <div className="flex items-center gap-3">
               <Sparkles size={18} className="text-[#FF6D5C]" />
-              <span>المساعد الذكي (Gemini)</span>
+              <span>مساعد الكتابة</span>
             </div>
             <span className="text-[9px] bg-coral/10 text-coral font-bold px-1.5 py-0.5 rounded-md">AI</span>
           </button>
@@ -449,6 +454,7 @@ export default function OrganizerDashboardClient({
               <Bell size={18} className="text-slate-400" />
               <span>الإشعارات</span>
             </div>
+            {unreadCount > 0 && <span className="rounded-full bg-[#FF6D5C] px-1.5 text-[10px] font-bold text-white">{unreadCount}</span>}
           </button>
 
           <button
@@ -521,7 +527,7 @@ export default function OrganizerDashboardClient({
               title="الإشعارات"
             >
               <Bell size={19} />
-              {pendingBookingsCount > 0 && (
+              {unreadCount > 0 && (
                 <span className="w-2.5 h-2.5 bg-[#FF6D5C] rounded-full absolute top-2 right-2 ring-2 ring-white"></span>
               )}
             </button>
@@ -797,7 +803,7 @@ export default function OrganizerDashboardClient({
                       <span className="font-bold text-sm">مساعد بوث هب الذكي للمنظم</span>
                     </div>
                     <p className="text-xs text-blue-100 leading-relaxed mb-5">
-                      استخدم ذكاء Google Gemini لتحسين صياغة وصف معرضك، وتحديد الأسعار المثالية للبوثات، وكتابة شروط مشاركة احترافية.
+                      مسودات لوصف معرضك وأسعار البوثات وشروط المشاركة، تراجعها قبل النشر.
                     </p>
                     <button
                       onClick={() => setActiveTab('ai')}
@@ -1869,41 +1875,34 @@ export default function OrganizerDashboardClient({
 
           {/* ━━━━━━━━━━━━━━━━━━━━ Tab 8: الإشعارات (Notifications) ━━━━━━━━━━━━━━━━━━━━ */}
           {activeTab === 'notifications' && (
-            <div className="bg-white rounded-3xl border border-slate-200/90 p-8 shadow-xs max-w-3xl mx-auto space-y-6">
-              <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs max-w-3xl mx-auto">
+              <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-slate-100">
                 <div className="flex items-center gap-3">
                   <Bell size={20} className="text-[#0868E9]" />
-                  <h2 className="text-lg font-bold text-[#102E70]">إشعارات النظام</h2>
+                  <h2 className="text-lg font-bold text-[#102E70]">الإشعارات</h2>
                 </div>
-                <span className="text-xs text-slate-400">تحديثات فورية</span>
+                {unreadCount > 0 && (
+                  <form action={markAllNotificationsRead}>
+                    <button type="submit" className="h-10 rounded-xl px-3 text-sm font-semibold text-[#0868E9] hover:bg-[#EDF5FF]">تعليم الكل كمقروء</button>
+                  </form>
+                )}
               </div>
-
-              <div className="space-y-3">
-                {bookings.slice(0, 8).map(b => (
-                  <div key={b.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-100 flex items-start gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-blue-100 text-[#0868E9] flex items-center justify-center shrink-0 mt-0.5">
-                      <CalendarCheck2 size={16} />
-                    </div>
-                    <div className="flex-1">
-                      <p className="text-xs font-bold text-[#102E70]">
-                        طلب حجز جديد للبوث ({b.booth_number}) في {b.exhibition_title}
-                      </p>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        العارض: {b.contact_name} ({b.organization_name || 'فردي'}) • القيمة: {b.total_amount} ريال
-                      </p>
-                      <span className="text-[10px] text-slate-400 block mt-1">
-                        {new Date(b.created_at).toLocaleString('ar-SA')}
-                      </span>
-                    </div>
-                    <button
-                      onClick={() => setSelectedBooking(b)}
-                      className="text-xs text-[#0868E9] font-bold hover:underline shrink-0"
-                    >
-                      معاينة
-                    </button>
-                  </div>
-                ))}
-              </div>
+              {notifications.length === 0 ? (
+                <p className="px-6 py-12 text-center text-sm text-slate-500">لا توجد إشعارات. توصلك هنا طلبات الحجز الجديدة وقرارات إدارة المنصة.</p>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {notifications.map(n => (
+                    <li key={n.id} className={`flex gap-3 px-6 py-4 ${n.is_read ? '' : 'bg-[#EDF5FF]/50'}`}>
+                      <span className={`mt-2 h-2 w-2 shrink-0 rounded-full ${n.type === 'success' ? 'bg-emerald-500' : n.type === 'error' ? 'bg-red-500' : n.type === 'warning' ? 'bg-amber-500' : 'bg-[#0868E9]'}`} />
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-[#102E70]">{n.title}</p>
+                        <p className="mt-0.5 text-sm leading-relaxed text-slate-600">{n.message}</p>
+                        <p className="mt-1 text-xs text-slate-400">{formatDateTime(n.created_at)}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
 

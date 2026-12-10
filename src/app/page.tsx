@@ -31,7 +31,7 @@ export default async function Home() {
           <div className="container mx-auto px-4 md:px-6">
             <div className="text-center max-w-2xl mx-auto mb-16">
               <h2 className="text-3xl font-bold text-primary-dark mb-4">احجز بوثك في خطوات بسيطة</h2>
-              <p className="text-foreground">رحلة سلسة من الاستكشاف إلى تأكيد الحجز.</p>
+              <p className="text-foreground">أربع خطوات من اختيار المعرض إلى تأكيد الحجز.</p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-6 relative">
@@ -50,7 +50,7 @@ export default async function Home() {
                   <span className="text-2xl font-bold">2</span>
                 </div>
                 <h3 className="font-bold text-lg text-primary-dark mb-2">اختر المعرض</h3>
-                <p className="text-sm text-foreground">اطلع على تفاصيل المعرض وتجهيزاته وشروط المشاركة.</p>
+                <p className="text-sm text-foreground">اقرأ تفاصيل المعرض ومكانه وتواريخه.</p>
               </div>
 
               <div className="bg-white p-6 rounded-2xl border border-border relative z-10 text-center hover:shadow-lg transition-shadow">
@@ -58,7 +58,7 @@ export default async function Home() {
                   <span className="text-2xl font-bold">3</span>
                 </div>
                 <h3 className="font-bold text-lg text-primary-dark mb-2">حدد البوث</h3>
-                <p className="text-sm text-foreground">اختر موقعك المفضل من المخطط الهندسي التفاعلي الحي.</p>
+                <p className="text-sm text-foreground">اختر موقعك من مخطط القاعة، والمتاح باللون الأخضر.</p>
               </div>
 
               <div className="bg-white p-6 rounded-2xl border border-border relative z-10 text-center hover:shadow-lg transition-shadow">
@@ -83,7 +83,7 @@ export default async function Home() {
                   </div>
                   <h2 className="text-2xl font-bold text-primary-dark mb-4">اعثر على المساحة المناسبة لعلامتك التجارية</h2>
                   <p className="text-foreground mb-8">
-                    استكشف المعارض، قارن البوثات، اختر الموقع المناسب من المخطط التفاعلي، وتابع حالة حجوزاتك بسهولة.
+                    قارن البوثات بالمساحة والسعر، واختر موقعك من المخطط، وتابع حالة طلبك من لوحتك.
                   </p>
                   <Link href="/register?type=exhibitor" className="inline-flex px-6 py-3 bg-primary text-white font-medium rounded-xl hover:bg-primary/90 transition-colors">
                     ابدأ الحجز الآن
@@ -98,7 +98,7 @@ export default async function Home() {
                   </div>
                   <h2 className="text-2xl font-bold text-primary-dark mb-4">أدر معرضك من منصة واحدة</h2>
                   <p className="text-foreground mb-8">
-                    أنشئ المعارض، نظّم البوثات والمخططات التفاعلية، تابع الحجوزات والمستأجرين، واطلع على تقارير الأداء الفورية.
+                    أنشئ معرضك، وارسم مخطط القاعة، واستقبل طلبات الحجز وقرّر فيها.
                   </p>
                   <Link href="/register?type=organizer" className="inline-flex px-6 py-3 bg-coral text-white font-medium rounded-xl hover:bg-coral/90 transition-colors">
                     أنشئ معرضك كمنظم
@@ -114,7 +114,7 @@ export default async function Home() {
           <div className="container mx-auto px-4 md:px-6">
             <div className="text-center max-w-2xl mx-auto mb-16">
               <h2 className="text-3xl font-bold text-primary-dark mb-4">مميزات المنصة</h2>
-              <p className="text-foreground">أدوات متكاملة تجعل إدارة المعارض وحجزها أسهل من أي وقت مضى.</p>
+              <p className="text-foreground">ما تقدر تسويه على بوث هب.</p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -124,7 +124,7 @@ export default async function Home() {
                 </div>
                 <div>
                   <h3 className="font-bold text-lg text-primary-dark mb-2">إدارة المعارض من مكان واحد</h3>
-                  <p className="text-sm text-foreground leading-relaxed">لوحة تحكم متكاملة للمنظمين تتيح إضافة تفاصيل المعرض، الأوقات، وسياسات الحجز بسهولة.</p>
+                  <p className="text-sm text-foreground leading-relaxed">أضف تفاصيل المعرض وتواريخه ومكانه، وعدّلها في أي وقت.</p>
                 </div>
               </div>
 
@@ -134,7 +134,7 @@ export default async function Home() {
                 </div>
                 <div>
                   <h3 className="font-bold text-lg text-primary-dark mb-2">مخططات تفاعلية للبوثات</h3>
-                  <p className="text-sm text-foreground leading-relaxed">استعراض حي لقاعة المعرض، اختيار البوث بالنقر، ومعرفة حالات التوفر فوراً دون جداول معقدة.</p>
+                  <p className="text-sm text-foreground leading-relaxed">يرى العارض القاعة ويختار البوث بالضغط عليه، ويعرف المتاح من المحجوز مباشرة.</p>
                 </div>
               </div>
 
@@ -143,8 +143,8 @@ export default async function Home() {
                   <MousePointerClick size={24} />
                 </div>
                 <div>
-                  <h3 className="font-bold text-lg text-primary-dark mb-2">تجربة حجز رقمية سلسة</h3>
-                  <p className="text-sm text-foreground leading-relaxed">مسار حجز واضح يبدأ من اختيار البوث وينتهي بتأكيد المنظم، دون حجز مزدوج للبوث نفسه.</p>
+                  <h3 className="font-bold text-lg text-primary-dark mb-2">حجز بلا تعارض</h3>
+                  <p className="text-sm text-foreground leading-relaxed">يصل الطلب للمنظم ليقبله أو يرفضه، ولا يُحجز البوث نفسه مرتين.</p>
                 </div>
               </div>
 
@@ -153,8 +153,8 @@ export default async function Home() {
                   <BarChart3 size={24} />
                 </div>
                 <div>
-                  <h3 className="font-bold text-lg text-primary-dark mb-2">تقارير وقرارات مبنية على البيانات</h3>
-                  <p className="text-sm text-foreground leading-relaxed">إحصائيات دقيقة لنسب الإشغال، الإيرادات، والمساعد الذكي المدعوم بـ Gemini لتقديم التوصيات.</p>
+                  <h3 className="font-bold text-lg text-primary-dark mb-2">متابعة الإشغال</h3>
+                  <p className="text-sm text-foreground leading-relaxed">يرى المنظم نسبة الإشغال وقيمة الحجوزات لكل معرض.</p>
                 </div>
               </div>
             </div>

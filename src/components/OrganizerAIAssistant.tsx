@@ -208,7 +208,7 @@ export default function OrganizerAIAssistant({ exhibitions, profile }: Organizer
     {
       id: 'description' as ToolId,
       name: 'صياغة وصف المعرض',
-      desc: '3 نماذج تسويقية واحترافية لجذب الشركات',
+      desc: '3 صيغ لوصف معرضك',
       icon: FileText
     },
     {
@@ -226,7 +226,7 @@ export default function OrganizerAIAssistant({ exhibitions, profile }: Organizer
     {
       id: 'naming' as ToolId,
       name: 'اقتراح أسماء المعارض',
-      desc: '5 أسماء مبتكرة مع شعار لفظي وتسويقي',
+      desc: '5 اقتراحات لاسم المعرض',
       icon: Lightbulb
     },
     {
@@ -260,13 +260,13 @@ export default function OrganizerAIAssistant({ exhibitions, profile }: Organizer
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/10 backdrop-blur-md rounded-full text-xs font-semibold text-blue-100">
               <Sparkles size={14} className="text-[#FF6D5C]" />
-              <span>استوديو الذكاء الاصطناعي لمنظمي المعارض • مدعوم بـ Google Gemini</span>
+              <span>أدوات كتابة للمنظمين</span>
             </div>
             <h2 className="text-2xl md:text-3xl font-bold tracking-tight">
-              أدوات الذكاء الاصطناعي الذكية لإدارة معارضك
+              مساعد كتابة لمعرضك
             </h2>
             <p className="text-xs md:text-sm text-blue-100/90 max-w-2xl leading-relaxed">
-              وفّر ساعات من العمل واستعن بنماذج Gemini المتطورة لصياغة المحتوى التسويقي، واقتراح استراتيجيات الأسعار، وإعداد اللوائح التنظيمية، وإدارة معارضك بكفاءة عالية.
+              مسودات لوصف المعرض، واقتراحات أسعار للبوثات، وشروط مشاركة. راجع أي نص قبل ما تنشره.
             </p>
           </div>
 

@@ -142,16 +142,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: insertError.message }, { status: 500 })
     }
 
-    // Seed default booths for the newly created exhibition
-    const defaultBooths = [
-      { exhibition_id: exhibition.id, booth_number: 'A1', size_sqm: 9, price: 4500, position_x: 50, position_y: 50, width: 60, height: 60, operational_status: 'operational' },
-      { exhibition_id: exhibition.id, booth_number: 'A2', size_sqm: 9, price: 4500, position_x: 120, position_y: 50, width: 60, height: 60, operational_status: 'operational' },
-      { exhibition_id: exhibition.id, booth_number: 'A3', size_sqm: 9, price: 4500, position_x: 190, position_y: 50, width: 60, height: 60, operational_status: 'operational' },
-      { exhibition_id: exhibition.id, booth_number: 'B1', size_sqm: 16, price: 7500, position_x: 50, position_y: 150, width: 80, height: 80, operational_status: 'operational' },
-      { exhibition_id: exhibition.id, booth_number: 'B2', size_sqm: 16, price: 7500, position_x: 140, position_y: 150, width: 80, height: 80, operational_status: 'operational' },
-      { exhibition_id: exhibition.id, booth_number: 'C1', size_sqm: 25, price: 11000, position_x: 50, position_y: 270, width: 120, height: 60, operational_status: 'operational' }
-    ]
-    await supabase.from('booths').insert(defaultBooths)
 
     revalidateTag(PUBLIC_EXHIBITIONS_TAG, { expire: 0 })
     return NextResponse.json({ success: true, exhibition }, { status: 201 })

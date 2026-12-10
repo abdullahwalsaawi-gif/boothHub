@@ -106,7 +106,7 @@ export default function Login() {
           </Link>
           <h2 className="text-3xl font-extrabold text-[#102E70] mb-4 tracking-tight">مرحباً بك في بوث هب</h2>
           <p className="text-[#65789A] text-base leading-relaxed mb-6 font-normal">
-            سجّل دخولك لمتابعة معارضك وحجوزاتك بكل سهولة وأمان عبر بريدك الإلكتروني.
+            سجّل دخولك لمتابعة معارضك وحجوزاتك.
           </p>
           <div className="inline-flex items-center gap-2 bg-[#F8FAFC] px-4 py-2.5 rounded-2xl text-xs font-semibold text-[#102E70] border border-[#0868E9]/15 shadow-sm">
             <ShieldCheck size={16} className="text-[#0868E9]" />

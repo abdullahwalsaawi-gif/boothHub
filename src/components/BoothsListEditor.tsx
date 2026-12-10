@@ -754,7 +754,7 @@ export default function BoothsListEditor({
               <label className="text-[11px] font-bold text-[#102E70] block mb-1">وصف وتجهيزات البوث (اختياري)</label>
               <textarea
                 rows={2}
-                placeholder="مثال: يشمل طاقة كهربائية، طاولة اجتماعات وكراسي، إنترنت فائق السرعة..."
+                placeholder="مثال: يشمل طاقة كهربائية، طاولة اجتماعات وكراسي، إنترنت..."
                 value={formData.description || ''}
                 onChange={(e) => handleInputChange('description', e.target.value)}
                 className="w-full px-3 py-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#102E70] focus:outline-none focus:border-[#0868E9] resize-none"
