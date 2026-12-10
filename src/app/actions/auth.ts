@@ -362,18 +362,35 @@ export async function signIn(formData: FormData): Promise<AuthActionResult> {
   if (data?.user) {
     const { data: profile } = await supabase
       .from('profiles')
-      .select('account_type')
+      .select('account_type, suspended_at, suspended_reason')
       .eq('id', data.user.id)
       .single()
 
+    if (profile?.suspended_at) {
+      await supabase.auth.signOut()
+      return {
+        success: false,
+        error: `حسابك موقوف من إدارة المنصة${profile.suspended_reason ? `: ${profile.suspended_reason}` : '.'}`,
+      }
+    }
+
+    const { data: isAdmin } = await supabase.rpc('is_platform_admin')
+    if (isAdmin === true) redirectUrl = '/admin'
+
     if (profile?.account_type === 'organizer' || data.user.user_metadata?.account_type === 'organizer') {
-      redirectUrl = '/dashboard/organizer'
+      if (redirectUrl !== '/admin') redirectUrl = '/dashboard/organizer'
       try {
         await ensureOrganizerOrganization(supabase, data.user)
       } catch (orgErr) {
         console.warn('Notice ensuring organization during signIn:', orgErr)
       }
     }
+  }
+
+  // Return to the page that asked for login, if it is a page on this site
+  const next = String(formData.get('next') || '')
+  if (next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/login')) {
+    redirectUrl = next
   }
 
   return {

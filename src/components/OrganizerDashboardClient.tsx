@@ -59,6 +59,7 @@ interface OrganizerDashboardClientProps {
   initialBookings: BookingRecord[];
   initialBooths: OrganizerBoothRecord[];
   profile: any;
+  organizationReview?: { name: string; approval_status: string; review_note: string | null } | null;
 }
 
 export default function OrganizerDashboardClient({
@@ -66,6 +67,7 @@ export default function OrganizerDashboardClient({
   initialBookings,
   initialBooths,
   profile,
+  organizationReview,
 }: OrganizerDashboardClientProps) {
   // Navigation State
   const [mounted, setMounted] = useState(false);
@@ -539,6 +541,26 @@ export default function OrganizerDashboardClient({
             </div>
           </div>
         </header>
+
+        {/* Platform approval status: shown until the organization is approved */}
+        {organizationReview && organizationReview.approval_status !== 'approved' && (
+          <div className={`mx-4 sm:mx-6 mt-4 rounded-2xl border p-4 text-sm leading-relaxed ${
+            organizationReview.approval_status === 'pending'
+              ? 'border-amber-200 bg-amber-50 text-amber-900'
+              : 'border-red-200 bg-red-50 text-red-900'
+          }`} role="status">
+            <p className="font-bold">
+              {organizationReview.approval_status === 'pending' && 'جهتك بانتظار اعتماد إدارة بوث هب'}
+              {organizationReview.approval_status === 'rejected' && 'لم تُعتمد جهتك'}
+              {organizationReview.approval_status === 'suspended' && 'جهتك موقوفة'}
+            </p>
+            <p className="mt-1">
+              {organizationReview.approval_status === 'pending'
+                ? 'تقدر تجهّز معارضك وبوثاتها الحين، وتنحفظ كمسودات. النشر يتاح بعد الاعتماد، ويوصلك إشعار.'
+                : `ما تقدر تنشر معارض حالياً.${organizationReview.review_note ? ` السبب: ${organizationReview.review_note}` : ''}`}
+            </p>
+          </div>
+        )}
 
         {/* Global Feedback Banner */}
         {actionMessage && (
@@ -1016,15 +1038,22 @@ export default function OrganizerDashboardClient({
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           />
                           <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/20" />
+                          {ex.admin_hidden && ex.admin_hidden_reason && (
+                            <p className="absolute bottom-3 right-3 left-3 rounded-xl bg-red-600/95 px-3 py-2 text-xs leading-relaxed text-white">
+                              سبب الإخفاء: {ex.admin_hidden_reason}
+                            </p>
+                          )}
                           
                           {/* Top Badges */}
                           <div className="absolute top-3 right-3 left-3 flex items-center justify-between pointer-events-none">
                             <span className={`text-[11px] font-bold px-2.5 py-1 rounded-full backdrop-blur-md shadow-xs ${
-                              ex.status === 'published'
+                              ex.admin_hidden
+                                ? 'bg-red-600/95 text-white'
+                                : ex.status === 'published'
                                 ? 'bg-emerald-500/95 text-white'
                                 : 'bg-amber-500/95 text-white'
                             }`}>
-                              {ex.status === 'published' ? 'منشور للعامة' : 'مخفي عن العارضين'}
+                              {ex.admin_hidden ? 'أخفته الإدارة' : ex.status === 'published' ? 'منشور' : ex.status === 'draft' ? 'مسودة' : 'مخفي'}
                             </span>
                             <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white/90 text-slate-800 backdrop-blur-md shadow-xs">
                               {ex.category}

@@ -24,6 +24,8 @@ export type Exhibition = {
   booking_end_date?: string
   cover_image_url?: string
   status: 'draft' | 'published' | 'hidden' | 'cancelled' | 'completed'
+  admin_hidden?: boolean
+  admin_hidden_reason?: string | null
   available_booths?: number
   total_booths?: number
   organization_name?: string
@@ -339,6 +341,14 @@ export async function createExhibition(formData: FormData) {
     }
     const organizationId = provisionRes.organizationId
 
+    // A new organization waits for platform approval; until then its exhibitions are saved as drafts
+    const { data: org } = await supabase
+      .from('organizations')
+      .select('approval_status')
+      .eq('id', organizationId)
+      .maybeSingle()
+    const canPublish = !org?.approval_status || org.approval_status === 'approved'
+
     const title = (formData.get('title') as string)?.trim()
     const description = (formData.get('description') as string)?.trim()
     const category = (formData.get('category') as string)?.trim()
@@ -346,7 +356,7 @@ export async function createExhibition(formData: FormData) {
     const venue = (formData.get('venue') as string)?.trim()
     const startDate = formData.get('startDate') as string
     const endDate = formData.get('endDate') as string
-    const status = (formData.get('status') as string) || 'published'
+    const requestedStatus = (formData.get('status') as string) || 'published'
 
     if (!title || !category || !city || !venue || !startDate || !endDate) {
       return { success: false, error: 'يرجى استكمال جميع الحقول الإلزامية (اسم المعرض، التصنيف، المدينة، المقر، وتواريخ البداية والنهاية)' }
@@ -373,7 +383,7 @@ export async function createExhibition(formData: FormData) {
       start_date: startDate,
       end_date: endDate,
       cover_image_url: coverImageUrl || null,
-      status
+      status: canPublish ? requestedStatus : 'draft'
     }
     console.log('[createExhibition] Supabase INSERT payload fields:', Object.keys(insertPayload))
 

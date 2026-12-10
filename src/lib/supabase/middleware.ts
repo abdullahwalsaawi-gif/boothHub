@@ -43,9 +43,10 @@ export async function updateSession(request: NextRequest) {
 
     // Protected routes check
     const path = request.nextUrl.pathname
-    if (!user && (path.startsWith('/dashboard'))) {
+    if (!user && (path.startsWith('/dashboard') || path.startsWith('/admin'))) {
       const url = request.nextUrl.clone()
       url.pathname = '/login'
+      url.search = `?next=${encodeURIComponent(path + request.nextUrl.search)}`
       return NextResponse.redirect(url)
     }
   } catch (err) {

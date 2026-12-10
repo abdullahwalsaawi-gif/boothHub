@@ -19,11 +19,20 @@ export default async function OrganizerDashboard() {
     .single();
 
   // Strict Organizer Isolation: Fetch ONLY exhibitions, bookings and booths owned by this user
-  const [exhibitions, bookings, booths] = await Promise.all([
+  const [exhibitions, bookings, booths, { data: membership }] = await Promise.all([
     getOrganizerExhibitions(),
     getOrganizerBookings(),
-    getOrganizerBooths()
+    getOrganizerBooths(),
+    supabase
+      .from('organization_members')
+      .select('organizations(name, approval_status, review_note)')
+      .eq('user_id', user.id)
+      .limit(1)
+      .maybeSingle(),
   ]);
+  type Review = { name: string; approval_status: string; review_note: string | null };
+  const embedded = (membership as { organizations?: Review | Review[] | null } | null)?.organizations;
+  const organizationReview = (Array.isArray(embedded) ? embedded[0] : embedded) ?? null;
 
   return (
     <OrganizerDashboardClient
@@ -31,6 +40,7 @@ export default async function OrganizerDashboard() {
       initialBookings={bookings}
       initialBooths={booths}
       profile={profile}
+      organizationReview={organizationReview}
     />
   );
 }

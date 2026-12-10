@@ -1,0 +1,78 @@
+'use server'
+
+import { revalidatePath } from 'next/cache'
+import { createAdminClient } from '@/lib/supabase/server'
+import { requirePlatformAdmin } from '@/lib/admin'
+import { refreshPublicExhibitions } from '@/lib/refresh-public-data'
+
+export type AdminActionResult = { ok: true } | { ok: false; error: string }
+
+function failure(error: { message?: string } | null | undefined): AdminActionResult {
+  return { ok: false, error: error?.message || 'تعذر تنفيذ الإجراء' }
+}
+
+export async function setOrganizationStatus(
+  organizationId: string,
+  status: 'pending' | 'approved' | 'rejected' | 'suspended',
+  note?: string
+): Promise<AdminActionResult> {
+  const { supabase } = await requirePlatformAdmin()
+  const { error } = await supabase.rpc('admin_set_organization_status', {
+    p_org: organizationId,
+    p_status: status,
+    p_note: note?.trim() || null,
+  })
+  if (error) return failure(error)
+
+  refreshPublicExhibitions()
+  revalidatePath('/admin', 'layout')
+  return { ok: true }
+}
+
+export async function setExhibitionHidden(
+  exhibitionId: string,
+  hidden: boolean,
+  reason?: string
+): Promise<AdminActionResult> {
+  const { supabase } = await requirePlatformAdmin()
+  const { error } = await supabase.rpc('admin_set_exhibition_hidden', {
+    p_exhibition: exhibitionId,
+    p_hidden: hidden,
+    p_reason: reason?.trim() || null,
+  })
+  if (error) return failure(error)
+
+  refreshPublicExhibitions()
+  revalidatePath('/admin', 'layout')
+  revalidatePath(`/explore/${exhibitionId}`)
+  return { ok: true }
+}
+
+export async function setUserSuspended(
+  userId: string,
+  suspended: boolean,
+  reason?: string
+): Promise<AdminActionResult> {
+  const { supabase } = await requirePlatformAdmin()
+  const { error } = await supabase.rpc('admin_set_user_suspended', {
+    p_user: userId,
+    p_suspended: suspended,
+    p_reason: reason?.trim() || null,
+  })
+  if (error) return failure(error)
+
+  // Blocks sign-in and ends active sessions. Needs the service role key on the server.
+  const admin = createAdminClient()
+  if (admin) {
+    const { error: banError } = await admin.auth.admin.updateUserById(userId, {
+      ban_duration: suspended ? '876000h' : 'none',
+    })
+    if (banError) {
+      revalidatePath('/admin', 'layout')
+      return { ok: false, error: `حُفظ الإيقاف في الملف، لكن تعذر منع الدخول: ${banError.message}` }
+    }
+  }
+
+  revalidatePath('/admin', 'layout')
+  return { ok: true }
+}

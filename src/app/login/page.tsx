@@ -67,6 +67,8 @@ export default function Login() {
     setErrorMessage(null);
 
     const formData = new FormData(e.currentTarget);
+    const next = new URLSearchParams(window.location.search).get('next');
+    if (next) formData.set('next', next);
 
     try {
       const res = await signIn(formData);
